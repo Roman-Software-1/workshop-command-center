@@ -1,4 +1,5 @@
 import { clockStateFrom, sessionFor, type ClockAction, type ClockState } from "./rize-session";
+import { syncClickUpTimer } from "./clickup-timer.server";
 
 const GATEWAY_URL = "https://connector-gateway.lovable.dev/udc_rize/api/v1/graphql";
 const SESSION = "type title startTime endTime";
@@ -31,6 +32,7 @@ export async function applyClockAction(action: ClockAction): Promise<ClockState>
     if (stop["stopSessionTimer"]?.errors?.length) throw new Error("Rize could not stop the session");
   }
   const next = sessionFor(action);
+  await syncClickUpTimer(action);
   if (!next) return { status: "out", kind: null, startedAt: null };
   const d = await gql(
     `mutation($type:String!,$title:String,$length:Int){ startSessionTimer(input:{type:$type,title:$title,length:$length}) { errors { message } session { ${SESSION} } } }`,
