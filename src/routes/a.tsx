@@ -22,10 +22,10 @@ export const Route = createFileRoute("/a")({
 
 function Page() {
   const p = usePanel({ sync: true });
-  const { data } = useSuspenseQuery(rizeTotalsQuery);
+  const { data, dataUpdatedAt } = useSuspenseQuery(rizeTotalsQuery);
   return (
     <Frame status={p.status} variant="a">
-      <VariantA p={p} rize={data} />
+      <VariantA p={p} rize={data} rizeUpdatedAt={dataUpdatedAt} />
     </Frame>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { daylightFor, minutesInZone, type DayLight } from "@/lib/sun";
-import { heatColor, LOCATION, MONTH_TARGET_H, WEEK_TARGET_H, WEEK_GOAL, STATUS_LABEL, fmtMin } from "@/lib/panel-data";
+import { heatColor, LOCATION, MONTH_TARGET_H, WEEK_TARGET_H, WEEK_GOAL, STATUS_LABEL, fmtMin, fmtHMS, liveWorkedSeconds } from "@/lib/panel-data";
 import { publicRizeMetrics, workshopDate, type RizeMetrics, type RizeResult } from "@/lib/rize-summary";
 import type { Panel } from "./usePanel";
 import { IndicatorLight } from "./IndicatorLights";
@@ -13,7 +13,7 @@ import { LedPill } from "./LedPill";
 import { LedModal } from "./LedModal";
 
 // A: Instrument panel — thin rules, mono numerals, gauge feel.
-export function VariantA({ p, rize }: { p: Panel; rize: RizeResult }) {
+export function VariantA({ p, rize, rizeUpdatedAt }: { p: Panel; rize: RizeResult; rizeUpdatedAt?: number }) {
   const [ledOpen, setLedOpen] = useState(false);
   const ledCtl = useLed(ledOpen);
   // No sample numbers on the connected display, including during outages.
@@ -22,22 +22,41 @@ export function VariantA({ p, rize }: { p: Panel; rize: RizeResult }) {
   const week = metrics?.week ?? empty.week.map((d) => ({ ...d, h: null }));
   const month = metrics?.month ?? { ...empty.month, hours: empty.month.hours.map(() => null) };
   const minutes = (value: number | undefined) => value === undefined ? "—" : fmtMin(value);
+  const updatedAtMs = rizeUpdatedAt ?? (rize.updatedAt ? Date.parse(rize.updatedAt) : p.nowMs);
+  const worked = metrics ? fmtHMS(liveWorkedSeconds(metrics.today.hoursWorkedMin, p.status, updatedAtMs, p.nowMs)) : null;
   return (
     <div className="flex h-full">
     <div className="flex h-full min-w-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col">
         <section className="flex min-h-0 flex-1 flex-col">
           {/* Hero: clock + hours worked */}
-          <div className="grid grid-cols-2 divide-x divide-border border-b border-border">
-            <div className="flex items-center gap-4 px-5 py-2.5">
+          <div className="grid grid-cols-[1.12fr_0.88fr] divide-x divide-border border-b border-border">
+            <div className="flex items-center gap-5 px-6 py-2.5">
               <div className="flex flex-1 flex-col items-center text-center">
-                <Label>Hours worked · <span title={rize.updatedAt ? `Updated ${rize.updatedAt}` : undefined}>{rize.error ? "Rize offline" : "Rize"}</span></Label>
-                <div className="font-mono text-6xl font-extrabold leading-none">{minutes(metrics?.today.hoursWorkedMin)}</div>
+                <Label>
+                  <span title={rize.updatedAt ? `Updated ${rize.updatedAt}` : undefined}>
+                    Hours worked{rize.error ? " · Offline" : ""}
+                  </span>
+                </Label>
+                <div className="flex items-baseline whitespace-nowrap font-mono leading-none tabular-nums">
+                  {worked ? (
+                    <>
+                      <span className="text-6xl font-extrabold tracking-tight">{worked.h}</span>
+                      <span className="ml-0.5 mr-2.5 text-2xl font-semibold text-muted-foreground">h</span>
+                      <span className="text-6xl font-extrabold tracking-tight">{worked.m}</span>
+                      <span className="ml-0.5 mr-2.5 text-2xl font-semibold text-muted-foreground">m</span>
+                      <span className="text-2xl font-bold text-muted-foreground">{worked.s}</span>
+                      <span className="ml-0.5 text-sm font-semibold text-muted-foreground/70">s</span>
+                    </>
+                  ) : (
+                    <span className="text-6xl font-extrabold">—</span>
+                  )}
+                </div>
                 <div className="mt-2 font-mono text-base text-muted-foreground">
                   Break <span className="text-[var(--status-break)]">{minutes(metrics?.today.breakMin)}</span>
                 </div>
               </div>
-              <div className="flex w-[150px] shrink-0 flex-col gap-2">
+              <div className="flex w-[136px] shrink-0 flex-col gap-2">
                 <ProgressTile label="Week" value={metrics?.weekHours} goal={WEEK_TARGET_H} />
                 <ProgressTile label="Month" value={metrics?.monthHours} goal={MONTH_TARGET_H} />
               </div>

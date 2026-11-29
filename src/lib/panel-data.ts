@@ -26,6 +26,20 @@ export function fmtMin(m: number) {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }
 
+export function fmtHMS(totalSec: number) {
+  const safe = Math.max(0, Math.floor(totalSec));
+  const h = Math.floor(safe / 3600);
+  const m = String(Math.floor((safe % 3600) / 60)).padStart(2, "0");
+  const s = String(safe % 60).padStart(2, "0");
+  return { h, m, s };
+}
+
+export function liveWorkedSeconds(baseMin: number, status: WorkStatus, updatedAtMs: number, nowMs: number) {
+  const base = Math.max(0, Math.floor(baseMin)) * 60;
+  if (status !== "in") return base;
+  return base + Math.max(0, Math.floor((nowMs - updatedAtMs) / 1000));
+}
+
 // Sample weekly hours (null = day not reached yet).
 export const WEEK_GOAL = 8;
 // Rolling last 7 days (sample hours), oldest first; the last entry is today.
