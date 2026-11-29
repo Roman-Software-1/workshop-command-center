@@ -33,7 +33,7 @@ export async function applyClockAction(action: ClockAction): Promise<ClockState>
   const next = sessionFor(action);
   if (!next) return { status: "out", kind: null, startedAt: null };
   const d = await gql(
-    `mutation($type:String!,$title:String,$length:Int,$taskIds:[ID!]){ startSessionTimer(input:{type:$type,title:$title,length:$length,taskIds:$taskIds}) { errors { message } session { ${SESSION} } } }`,
+    `mutation($type:String!,$title:String,$length:Int){ startSessionTimer(input:{type:$type,title:$title,length:$length}) { errors { message } session { ${SESSION} } } }`,
     next,
   );
   const r = d["startSessionTimer"];

@@ -4,12 +4,11 @@ export type ClockAction = "in" | "out" | `break:${BreakKind}`;
 export type ClockState = { status: "in" | "out" | "break"; kind: BreakKind | null; startedAt: number | null };
 
 export const BREAK_TITLE: Record<BreakKind, string> = { bathroom: "Bathroom break", coffee: "Coffee break", general: "Break" };
-export const WORKSHOP_GENERAL_TASK_ID = "4947606";
 
 /** Lengths are seconds: 12h work, 2h break, so sessions last until you tap. What Rize should start for a screen action; null means stop only. */
-export function sessionFor(action: ClockAction): { type: "focus" | "break"; title: string; length?: number; taskIds?: string[] } | null {
+export function sessionFor(action: ClockAction): { type: "focus" | "break"; title: string; length?: number } | null {
   if (action === "out") return null;
-  if (action === "in") return { type: "focus", title: "Workshop", length: 43_200, taskIds: [WORKSHOP_GENERAL_TASK_ID] };
+  if (action === "in") return { type: "focus", title: "Workshop", length: 43_200 };
   const kind = action.slice(6) as BreakKind;
   return { type: "break", title: BREAK_TITLE[kind], length: 7_200 };
 }
