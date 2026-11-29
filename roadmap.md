@@ -1,6 +1,6 @@
 # Spotify
 
-- [ ] Connect and protect owner-only Spotify playback controls. Paused by user: build sign-in first, leaving Spotify unconnected.
+- [x] Unlock existing Spotify controls for anyone with the link; connection setup remains owner-only. Verified signed-out playback changes and restoration, pop-up controls, and 21 Spotify tests.
 - [x] Add Google/Lovable sign-in and private saved profiles; verified saving, reloading, and sign-out with a temporary signed-in user, plus 1024x600 dashboard fit and mobile sign-in.
 
 - [x] Official Spotify embed on screen A (sample playlist until user sends theirs).

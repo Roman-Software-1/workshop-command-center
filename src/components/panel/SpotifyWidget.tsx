@@ -3,19 +3,18 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Pause, Play, SkipBack, SkipForward, Music } from "lucide-react";
 import { useAccount } from "@/components/account/AuthProvider";
+import { Button } from "@/components/ui/button";
 import { SpotifyModal } from "./SpotifyModal";
-import { getNowPlaying, getSpotifyAccess, spotifyControl, startSpotifyAuth } from "@/lib/spotify.functions";
+import { getNowPlaying, spotifyControl, startSpotifyAuth } from "@/lib/spotify.functions";
 
 const fmt = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
 export function SpotifyWidget() {
   const { user } = useAccount();
   const fetchNow = useServerFn(getNowPlaying);
-  const fetchAccess = useServerFn(getSpotifyAccess);
   const start = useServerFn(startSpotifyAuth);
   const ctrl = useServerFn(spotifyControl);
   const now = useQuery({ queryKey: ["spotify", "now"], queryFn: () => fetchNow(), refetchInterval: 5000, retry: false });
-  const access = useQuery({ queryKey: ["spotify", "access", user?.id], queryFn: () => fetchAccess(), enabled: !!user, retry: false });
   const [tick, setTick] = useState(Date.now());
   const [msg, setMsg] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -34,7 +33,6 @@ export function SpotifyWidget() {
     onError: (e) => setMsg(e instanceof Error ? e.message : "Couldn't start Spotify sign-in"),
   });
 
-  const canControl = !!access.data?.isOwner;
   const shell = "flex h-20 w-full items-center gap-3 rounded-xl border border-border bg-card px-3";
 
   if (!np || np.status === "disconnected" || np.status === "error" || np.status === "idle") {
@@ -44,7 +42,7 @@ export function SpotifyWidget() {
         <Music className="h-6 w-6 text-muted-foreground" />
         <span className="flex-1 text-sm text-muted-foreground">{msg ?? text}</span>
         {np?.status === "disconnected" && (user
-          ? <button onClick={() => connect.mutate()} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Connect Spotify</button>
+          ? <Button variant="ghost" size="icon" onClick={() => connect.mutate()} className="h-auto w-auto rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Connect Spotify</Button>
           : <a href="/auth" className="text-sm underline text-muted-foreground">Sign in to connect</a>)}
       </section>
     );
@@ -68,11 +66,11 @@ export function SpotifyWidget() {
           <span>{fmt(np.durationMs)}</span>
         </div>
       </div>
-      <button aria-label="Previous" disabled={!canControl || act.isPending} onClick={(e) => { stop(e); act.mutate("previous"); }} className={btn}><SkipBack className="h-5 w-5" /></button>
-      <button aria-label={playing ? "Pause" : "Play"} disabled={!canControl || act.isPending} onClick={(e) => { stop(e); act.mutate(playing ? "pause" : "play"); }} className={btn}>{playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</button>
-      <button aria-label="Next" disabled={!canControl || act.isPending} onClick={(e) => { stop(e); act.mutate("next"); }} className={btn}><SkipForward className="h-5 w-5" /></button>
+      <Button variant="ghost" size="icon" aria-label="Previous" disabled={act.isPending} onClick={(e) => { stop(e); act.mutate("previous"); }} className={btn}><SkipBack className="h-5 w-5" /></Button>
+      <Button variant="ghost" size="icon" aria-label={playing ? "Pause" : "Play"} disabled={act.isPending} onClick={(e) => { stop(e); act.mutate(playing ? "pause" : "play"); }} className={btn}>{playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}</Button>
+      <Button variant="ghost" size="icon" aria-label="Next" disabled={act.isPending} onClick={(e) => { stop(e); act.mutate("next"); }} className={btn}><SkipForward className="h-5 w-5" /></Button>
     </section>
-    {open && <SpotifyModal np={np} progress={progress} canControl={canControl} onClose={() => setOpen(false)} onChanged={() => void now.refetch()} />}
+    {open && <SpotifyModal np={np} progress={progress} onClose={() => setOpen(false)} onChanged={() => void now.refetch()} />}
     </>
   );
 }

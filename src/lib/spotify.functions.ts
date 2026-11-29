@@ -41,24 +41,15 @@ export const playerActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("playlist"), uri: z.string().regex(/^spotify:playlist:[A-Za-z0-9]+$/) }),
 ]);
 
-async function requireOwner(userId: string) {
-  if ((await getOwnerId()) !== userId) throw new Error("Only the Spotify owner can control playback");
-}
-
+// Playback is intentionally public; OAuth setup above remains owner-authenticated.
 export const spotifyControl = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
   .inputValidator((d) => playerActionSchema.parse(d))
-  .handler(async ({ data, context }) => {
-    await requireOwner(context.userId);
+  .handler(async ({ data }) => {
     await control(data);
     return { ok: true };
   });
 
 export const getPlayerDetails = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    await requireOwner(context.userId);
-    return fetchDetails();
-  });
+  .handler(() => fetchDetails());
 
 export const getUpNext = createServerFn({ method: "GET" }).handler(() => fetchUpNext());
