@@ -1,26 +1,62 @@
 import { useEffect, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { BarChart2, TrendingUp } from "lucide-react";
+import { toast } from "sonner";
 import { daylightFor, minutesInZone, type DayLight } from "@/lib/sun";
-import { heatColor, LOCATION, MONTH_TARGET_H, WEEK_TARGET_H, WEEK_GOAL, STATUS_LABEL, fmtMin, fmtHMS, liveWorkedSeconds } from "@/lib/panel-data";
+import { heatColor, LOCATION, STATUS_LABEL, fmtMin, fmtHMS, liveWorkedSeconds } from "@/lib/panel-data";
+import { CHART_MODE_KEY, dailyGoalFromWeekly, formatGoalHours, monthlyGoalFromWeekly, type ChartMode } from "@/lib/goals";
+import { setPanelGoals } from "@/lib/goals.functions";
+import { panelGoalsQuery } from "@/lib/goals.queries";
 import { publicRizeMetrics, workshopDate, type RizeMetrics, type RizeResult } from "@/lib/rize-summary";
 import type { Panel } from "./usePanel";
 import { IndicatorLight } from "./IndicatorLights";
 import { SpotifyWidget } from "./SpotifyWidget";
 import { AccountButton } from "@/components/account/AccountButton";
 import { BreakOverlay, BreakPicker } from "./BreakOverlay";
+import { GoalDialog, type GoalTab } from "./GoalDialog";
 import { BREAK_LABEL } from "@/lib/break";
 import { useLed } from "@/lib/led";
 import { LedPill } from "./LedPill";
 import { LedModal } from "./LedModal";
 
 // A: Instrument panel — thin rules, mono numerals, gauge feel.
-export function VariantA({ p, rize, rizeUpdatedAt }: { p: Panel; rize: RizeResult; rizeUpdatedAt?: number }) {
+export function VariantA({ p, rize, rizeUpdatedAt, weeklyGoal }: { p: Panel; rize: RizeResult; rizeUpdatedAt?: number; weeklyGoal: number }) {
   const [ledOpen, setLedOpen] = useState(false);
+  const [chartMode, setChartMode] = useState<ChartMode>("line");
+  const [goalTab, setGoalTab] = useState<GoalTab | null>(null);
   const ledCtl = useLed(ledOpen);
+  const queryClient = useQueryClient();
+  const saveGoalFn = useServerFn(setPanelGoals);
+  const saveGoal = useMutation({
+    mutationFn: (weeklyHours: number) => saveGoalFn({ data: { weeklyHours } }),
+    onSuccess: (res) => {
+      queryClient.setQueryData(panelGoalsQuery.queryKey, res);
+      setGoalTab(null);
+    },
+    onError: () => toast.error("Could not save goal"),
+  });
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(CHART_MODE_KEY);
+      if (saved === "bar" || saved === "line") setChartMode(saved);
+    } catch { /* ignore storage errors */ }
+  }, []);
+  const toggleChart = () => {
+    setChartMode((prev) => {
+      const next: ChartMode = prev === "line" ? "bar" : "line";
+      try { window.localStorage.setItem(CHART_MODE_KEY, next); } catch { /* ignore */ }
+      return next;
+    });
+  };
   // No sample numbers on the connected display, including during outages.
   const empty = publicRizeMetrics([], workshopDate(new Date()));
   const metrics = rize.metrics;
   const week = metrics?.week ?? empty.week.map((d) => ({ ...d, h: null }));
   const month = metrics?.month ?? { ...empty.month, hours: empty.month.hours.map(() => null) };
+  const dailyGoal = dailyGoalFromWeekly(weeklyGoal);
+  const monthGoal = monthlyGoalFromWeekly(weeklyGoal, month.year, month.month);
+  const monthShort = month.label.slice(0, 3);
   const minutes = (value: number | undefined) => value === undefined ? "—" : fmtMin(value);
   const updatedAtMs = rizeUpdatedAt ?? (rize.updatedAt ? Date.parse(rize.updatedAt) : p.nowMs);
   const worked = metrics ? fmtHMS(liveWorkedSeconds(metrics.today.hoursWorkedMin, p.status, updatedAtMs, p.nowMs)) : null;
@@ -57,8 +93,8 @@ export function VariantA({ p, rize, rizeUpdatedAt }: { p: Panel; rize: RizeResul
                 </div>
               </div>
               <div className="flex w-[136px] shrink-0 flex-col gap-2">
-                <ProgressTile label="Week" value={metrics?.weekHours} goal={WEEK_TARGET_H} />
-                <ProgressTile label="Month" value={metrics?.monthHours} goal={MONTH_TARGET_H} />
+                <ProgressTile label="Week" value={metrics?.weekHours} goal={weeklyGoal} onClick={() => setGoalTab("week")} />
+                <ProgressTile label="Month" value={metrics?.monthHours} goal={monthGoal} onClick={() => setGoalTab("month")} />
               </div>
             </div>
             <div className="flex items-center justify-between gap-3 px-5 py-2.5">
@@ -84,11 +120,24 @@ export function VariantA({ p, rize, rizeUpdatedAt }: { p: Panel; rize: RizeResul
 
           <div className="grid min-h-0 flex-1 grid-cols-[1fr_360px] divide-x divide-border border-b border-border">
           <div className="flex min-h-0 flex-col px-6 pt-3 pb-2">
-            <div className="flex items-baseline justify-between">
+            <div className="flex items-center justify-between gap-2">
               <Label>Last 7 days · hours</Label>
-              <span className="font-mono text-xs text-muted-foreground">{metrics ? `${week.reduce((t, d) => t + (d.h ?? 0), 0).toFixed(1)}h` : "—"} / {WEEK_GOAL * week.length}h goal</span>
+              <div className="mb-2 flex items-center gap-2">
+                <span className="font-mono text-xs text-muted-foreground">
+                  {metrics ? `${week.reduce((t, d) => t + (d.h ?? 0), 0).toFixed(1)}h` : "—"} / {formatGoalHours(weeklyGoal)} goal
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleChart}
+                  aria-label={chartMode === "line" ? "Switch to bar chart" : "Switch to line chart"}
+                  title={chartMode === "line" ? "Switch to bar chart" : "Switch to line chart"}
+                  className="flex h-6 w-6 items-center justify-center rounded border border-border bg-[var(--tile-raised)] text-muted-foreground transition-colors hover:text-foreground active:scale-95"
+                >
+                  {chartMode === "line" ? <BarChart2 className="h-3.5 w-3.5" /> : <TrendingUp className="h-3.5 w-3.5" />}
+                </button>
+              </div>
             </div>
-            <WeekChart week={week} />
+            {chartMode === "line" ? <WeekChart week={week} dailyGoal={dailyGoal} /> : <WeekBars week={week} dailyGoal={dailyGoal} />}
           </div>
             <MonthHeatmap month={month} available={metrics !== null} />
           </div>
@@ -107,6 +156,18 @@ export function VariantA({ p, rize, rizeUpdatedAt }: { p: Panel; rize: RizeResul
     {p.picking && <BreakPicker onPick={p.startBreak} onCancel={p.cancelBreakPicker} />}
     {p.status === "break" && p.breakInfo && !p.picking && (
       <BreakOverlay kind={p.breakInfo.kind} startedAt={p.breakInfo.startedAt} now={Math.max(p.nowMs, p.breakInfo.startedAt)} onResume={() => p.setStatus("in")} onClockOut={() => p.setStatus("out")} />
+    )}
+    {goalTab && (
+      <GoalDialog
+        initialTab={goalTab}
+        weeklyHours={weeklyGoal}
+        monthYear={month.year}
+        monthIndex={month.month}
+        monthShort={monthShort}
+        saving={saveGoal.isPending}
+        onSave={(next) => saveGoal.mutateAsync(next).then(() => undefined)}
+        onClose={() => setGoalTab(null)}
+      />
     )}
       {ledOpen && (
         <LedModal
@@ -138,29 +199,34 @@ export function VariantA({ p, rize, rizeUpdatedAt }: { p: Panel; rize: RizeResul
   );
 }
 const Label = ({ children }: { children: React.ReactNode }) => <div className="mb-2 font-mono text-xs uppercase tracking-[0.3em] text-muted-foreground">{children}</div>;
-function ProgressTile({ label, value, goal }: { label: string; value: number | undefined; goal: number }) {
+function ProgressTile({ label, value, goal, onClick }: { label: string; value: number | undefined; goal: number; onClick: () => void }) {
   const pct = Math.min(100, ((value ?? 0) / goal) * 100);
   const done = value !== undefined && value >= goal;
   return (
-    <div className="relative overflow-hidden rounded-md border border-border bg-[var(--tile-raised)] py-1.5 pl-3 pr-2.5 font-mono">
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Edit ${label.toLowerCase()} goal`}
+      className="relative w-full overflow-hidden rounded-md border border-border bg-[var(--tile-raised)] py-1.5 pl-3 pr-2.5 text-left font-mono transition-colors hover:border-foreground/30 active:scale-[0.98]"
+    >
       <span className="absolute inset-y-0 left-0 w-[3px] bg-[var(--status-in)] shadow-[0_0_8px_var(--status-in)]" />
       <div className="text-[10px] uppercase tracking-[0.25em] text-[var(--status-in)]">{label}</div>
       <div className="flex items-baseline justify-between">
         <span className="text-lg font-extrabold leading-tight">{value === undefined ? "—" : `${value.toFixed(1)}h`}</span>
-        <span className="text-[10px] text-muted-foreground">of {goal}h</span>
+        <span className="text-[10px] text-muted-foreground">of {formatGoalHours(goal)}</span>
       </div>
       <div className="mt-1 h-1 rounded-full bg-muted">
         <div className="h-full rounded-full bg-[var(--status-in)]" style={{ width: `${pct}%`, filter: done ? "brightness(1.3)" : undefined }} />
       </div>
-    </div>
+    </button>
   );
 }
 const Gauge = ({ k, v }: { k: string; v: string }) => (
   <div className="border-r border-border px-5 py-1.5 last:border-r-0"><div className="truncate text-[10px] uppercase tracking-[0.25em] text-muted-foreground">{k}</div><div className="text-2xl font-extrabold">{v}</div></div>
 );
 
-function WeekChart({ week }: { week: RizeMetrics["week"] }) {
-  const W = 620, H = 200, pad = 26, max = Math.max(10, ...week.map((d) => d.h ?? 0));
+function WeekChart({ week, dailyGoal }: { week: RizeMetrics["week"]; dailyGoal: number }) {
+  const W = 620, H = 200, pad = 26, max = Math.max(10, dailyGoal * 1.15, ...week.map((d) => d.h ?? 0));
   const step = (W - pad * 2) / (week.length - 1);
   const y = (h: number) => H - pad - (h / max) * (H - pad * 2);
   const pts = week.flatMap((d, i) => (d.h == null ? [] : [[pad + i * step, y(d.h)] as const]));
@@ -181,7 +247,7 @@ function WeekChart({ week }: { week: RizeMetrics["week"] }) {
           <text x={4} y={y(g) + 4} fontSize="11" fill="var(--muted-foreground)" fontFamily="monospace">{g.toFixed(0)}</text>
         </g>
       ))}
-      <line x1={pad} x2={W - pad} y1={y(WEEK_GOAL)} y2={y(WEEK_GOAL)} stroke="var(--status-break)" strokeDasharray="6 6" />
+      <line x1={pad} x2={W - pad} y1={y(dailyGoal)} y2={y(dailyGoal)} stroke="var(--status-break)" strokeDasharray="6 6" />
       <path d={area} fill="url(#wk)" />
       <path d={line} fill="none" stroke="var(--status-in)" strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       {week.map((d, i) => (
@@ -190,6 +256,69 @@ function WeekChart({ week }: { week: RizeMetrics["week"] }) {
           <text x={pad + i * step} y={H - 6} textAnchor="middle" fontSize="12" fill={d.h == null ? "var(--muted-foreground)" : "var(--foreground)"} fontFamily="monospace">{d.day}</text>
         </g>
       ))}
+    </svg>
+  );
+}
+
+function WeekBars({ week, dailyGoal }: { week: RizeMetrics["week"]; dailyGoal: number }) {
+  const W = 620, H = 200, padL = 26, padR = 14, padT = 18, padB = 24;
+  const max = Math.max(10, dailyGoal * 1.15, ...week.map((d) => d.h ?? 0));
+  const plotH = H - padT - padB;
+  const y = (h: number) => H - padB - (h / max) * plotH;
+  const slotW = (W - padL - padR) / week.length;
+  const barW = Math.min(48, slotW * 0.62);
+  const goalY = y(dailyGoal);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" className="min-h-0 w-full flex-1">
+      {[0, max / 2, max].map((g) => (
+        <g key={g}>
+          <line x1={padL} x2={W - padR} y1={y(g)} y2={y(g)} stroke="var(--border)" />
+          <text x={4} y={y(g) + 4} fontSize="11" fill="var(--muted-foreground)" fontFamily="monospace">{g.toFixed(0)}</text>
+        </g>
+      ))}
+      <line x1={padL} x2={W - padR} y1={goalY} y2={goalY} stroke="var(--status-break)" strokeDasharray="6 6" />
+      <text x={W - padR} y={Math.max(11, goalY - 4)} textAnchor="end" fontSize="10" fill="var(--status-break)" fontFamily="monospace">
+        {formatGoalHours(dailyGoal)} goal
+      </text>
+      {week.map((d, i) => {
+        const cx = padL + slotW * (i + 0.5);
+        const val = d.h;
+        const barH = val != null && val > 0 ? Math.max(2, (val / max) * plotH) : 0;
+        const barY = H - padB - barH;
+        const met = val != null && val >= dailyGoal;
+        const inside = barH >= 22;
+        return (
+          <g key={d.day}>
+            {barH > 0 && (
+              <rect
+                x={cx - barW / 2}
+                y={barY}
+                width={barW}
+                height={barH}
+                rx={5}
+                fill="var(--status-in)"
+                fillOpacity={met ? 0.95 : 0.42}
+              />
+            )}
+            {val != null && (
+              <text
+                x={cx}
+                y={inside ? barY + 15 : barY - 5}
+                textAnchor="middle"
+                fontSize="11"
+                fontWeight="700"
+                fill={inside && met ? "var(--primary-foreground)" : "var(--foreground)"}
+                fontFamily="monospace"
+              >
+                {val === 0 ? "0" : val.toFixed(1)}
+              </text>
+            )}
+            <text x={cx} y={H - 6} textAnchor="middle" fontSize="12" fill={val == null ? "var(--muted-foreground)" : "var(--foreground)"} fontFamily="monospace">
+              {d.day}
+            </text>
+          </g>
+        );
+      })}
     </svg>
   );
 }

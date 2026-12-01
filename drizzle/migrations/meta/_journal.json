@@ -22,6 +22,13 @@
       "when": 1795651701424,
       "tag": "0002_create_led_controller_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796140421841,
+      "tag": "0003_create_panel_goals",
+      "breakpoints": true
     }
   ]
 }
