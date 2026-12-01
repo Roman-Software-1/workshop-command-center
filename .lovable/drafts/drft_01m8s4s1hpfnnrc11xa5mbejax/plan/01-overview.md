@@ -4,8 +4,9 @@
 - **Corner toggle:** a small icon button in the top-right of the "Last 7 days" panel switches between the current line chart and a new bar chart. The choice is remembered on this screen.
 - **Bar chart:** one bar per day for the last 7 days. Each bar shows its hours as a number inside the bar (above it when the bar is too short). A dashed line marks the daily goal; bars that reach it turn bright green, bars below it stay a dimmer green.
 - **Editable goals:** tapping the Week or Month tile opens a small frosted pop-up with big − / + buttons (half-hour steps) to set that goal.
-  - Changing the weekly goal updates the monthly goal and the daily goal line.
-  - Changing the monthly goal updates the weekly goal the same way in reverse.
+  - Daily goal = weekly goal ÷ 5 workdays (Mon–Fri).
+  - Monthly goal = daily goal × the number of weekdays in the current month, so it varies month to month (e.g. 40h/week → 168h in a 21-weekday month).
+  - Changing the monthly goal works in reverse: daily = monthly ÷ weekdays this month, weekly = daily × 5.
 - Goals are saved so they survive reloads and show the same on every device. No sign-in needed, like the clock buttons.
 - Everything stays at exactly 1024×600.
 
@@ -28,7 +29,7 @@ Goal pop-up (tap the WEEK tile):
         +---------------------------+
         |  WEEKLY GOAL              |
         |   [ − ]   40.0h   [ + ]   |
-        |  = 8h a day · 160h/month  |
+        |  = 8h a day · 168h in Dec  |
         |      [Cancel]  [Save]     |
         +---------------------------+
 ```
