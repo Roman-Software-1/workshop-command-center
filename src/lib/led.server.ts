@@ -117,7 +117,7 @@ export async function saveLedPreset(name: string, led: LedState): Promise<LedPre
   const { error } = await supabaseAdmin.from("led_presets").insert({
     id,
     label,
-    state: state as unknown as Json,
+    state: state as unknown as NonNullable<Json>,
     custom: true,
     sort_order: 100,
   });
@@ -129,7 +129,7 @@ export async function updateLedPreset(id: string, led: LedState) {
   const state = extractPresetState(ledStateSchema.parse(led));
   const { error } = await supabaseAdmin
     .from("led_presets")
-    .update({ state: state as unknown as Json, swatch: null, updated_at: new Date().toISOString() })
+    .update({ state: state as unknown as NonNullable<Json>, swatch: null, updated_at: new Date().toISOString() })
     .eq("id", id);
   if (error) throw new Error(error.message);
   return { id, state };
