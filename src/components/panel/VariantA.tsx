@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BarChart2, TrendingUp } from "lucide-react";
+import { BarChart2, Settings, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { daylightFor, minutesInZone, type DayLight } from "@/lib/sun";
 import { heatColor, LOCATION, STATUS_LABEL, fmtMin, fmtHMS } from "@/lib/panel-data";
@@ -127,7 +127,16 @@ export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: Rize
         <section className="flex min-h-0 flex-1 flex-col">
           {/* Hero: clock + hours worked */}
           <div className="grid grid-cols-[1.12fr_0.88fr] divide-x divide-border border-b border-border">
-            <div className="flex items-center gap-5 px-6 py-2.5">
+            <div className="relative flex items-center gap-5 px-6 py-2.5">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                aria-label="Open settings"
+                title="Settings"
+                className="absolute left-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground/10 transition-colors hover:text-muted-foreground/70 active:text-foreground"
+              >
+                <Settings className="h-3.5 w-3.5" />
+              </button>
               <div className="flex flex-1 flex-col items-center text-center">
                 <Label>Hours worked</Label>
                 <div className="flex items-baseline whitespace-nowrap font-mono leading-none tabular-nums">
