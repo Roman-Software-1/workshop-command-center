@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { latestClockState, localClockMetrics, localWorkTotals, mergeRizeWithLocal, type ClockEvent } from "@/lib/clock-log";
+import { latestClockState, localClockMetrics, localWorkTotals, mergeRizeWithLocal, resolveQuickTimeTarget, validateQuickTimeEdit, type ClockEvent } from "@/lib/clock-log";
 import { publicRizeMetrics } from "@/lib/rize-summary";
 import { rizeTotalsQuery } from "@/lib/rize.queries";
 
@@ -88,5 +88,54 @@ describe("clock-log", () => {
     expect(withEvents.todayBreakSec).toBe(300);
     expect(withEvents.metrics.today.hoursWorkedMin).toBe(90);
     expect(withEvents.metrics.today.breakMin).toBe(5);
+  });
+
+  it("resolves quick-time targets for press-and-hold on Clock in and Clock out", () => {
+    const now = Date.parse("2026-12-03T18:00:00Z"); // 13:00 Detroit
+    const tIn = Date.parse("2026-12-03T14:00:00Z"); // 09:00 Detroit
+    const tOut = Date.parse("2026-12-03T17:00:00Z"); // 12:00 Detroit
+
+    // No events today -> add mode for Clock in
+    const emptyIn = resolveQuickTimeTarget([], "in", now);
+    expect(emptyIn.mode).toBe("add");
+    expect(emptyIn.kind).toBe("in");
+
+    // Currently clocked in -> holding Clock in edits it, holding Clock out adds missing clock-out
+    const clockedIn: ClockEvent[] = [{ id: "ev-in", kind: "in", breakKind: null, at: tIn, source: "panel" }];
+    const editIn = resolveQuickTimeTarget(clockedIn, "in", now);
+    expect(editIn.mode).toBe("edit");
+    expect(editIn.event?.id).toBe("ev-in");
+
+    const forgotOut = resolveQuickTimeTarget(clockedIn, "out", now);
+    expect(forgotOut.mode).toBe("add");
+    expect(forgotOut.kind).toBe("out");
+
+    // Already clocked out today -> holding Clock out edits today's latest clock-out
+    const clockedOut: ClockEvent[] = [
+      { id: "ev-in", kind: "in", breakKind: null, at: tIn, source: "panel" },
+      { id: "ev-out", kind: "out", breakKind: null, at: tOut, source: "panel" },
+    ];
+    const editOut = resolveQuickTimeTarget(clockedOut, "out", now);
+    expect(editOut.mode).toBe("edit");
+    expect(editOut.event?.id).toBe("ev-out");
+  });
+
+  it("blocks future times and inverted clock-in/clock-out order", () => {
+    const now = Date.parse("2026-12-03T18:00:00Z");
+    const tIn = Date.parse("2026-12-03T14:00:00Z");
+    const tOut = Date.parse("2026-12-03T17:00:00Z");
+    const events: ClockEvent[] = [
+      { id: "ev-in", kind: "in", breakKind: null, at: tIn, source: "panel" },
+      { id: "ev-out", kind: "out", breakKind: null, at: tOut, source: "panel" },
+    ];
+
+    const outTarget = resolveQuickTimeTarget(events, "out", now);
+    expect(validateQuickTimeEdit(events, outTarget, now + 60_000, now)).toMatch(/future/i);
+    expect(validateQuickTimeEdit(events, outTarget, tIn - 60_000, now)).toMatch(/after clock in/i);
+    expect(validateQuickTimeEdit(events, outTarget, tIn + 30 * 60_000, now)).toBeNull();
+
+    const inTarget = resolveQuickTimeTarget(events, "in", now);
+    expect(validateQuickTimeEdit(events, inTarget, tOut + 60_000, now)).toMatch(/before clock out/i);
+    expect(validateQuickTimeEdit(events, inTarget, tIn + 15 * 60_000, now)).toBeNull();
   });
 });

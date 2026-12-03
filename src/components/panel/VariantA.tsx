@@ -9,7 +9,7 @@ import { CHART_MODE_KEY, CHART_RANGE_KEY, dailyGoalFromWeekly, formatGoalHours, 
 import { setPanelGoals } from "@/lib/goals.functions";
 import { panelGoalsQuery } from "@/lib/goals.queries";
 import { workshopDate, type RizeDay, type RizeMetrics, type RizeResult } from "@/lib/rize-summary";
-import { localClockMetrics, localWorkTotals, type ClockEvent } from "@/lib/clock-log";
+import { localClockMetrics, localWorkTotals, resolveQuickTimeTarget, type ClockEvent, type QuickTimeTarget } from "@/lib/clock-log";
 import type { Panel } from "./usePanel";
 import { IndicatorLight } from "./IndicatorLights";
 import { SpotifyWidget } from "./SpotifyWidget";
@@ -17,12 +17,14 @@ import { AccountButton } from "@/components/account/AccountButton";
 import { BreakOverlay, BreakPicker } from "./BreakOverlay";
 import { GoalDialog, type GoalTab } from "./GoalDialog";
 import { SettingsModal } from "./SettingsModal";
+import { TimeEditSheet } from "./TimeEditSheet";
 import { BREAK_LABEL } from "@/lib/break";
 import { useLed } from "@/lib/led";
 import { LedPill } from "./LedPill";
 import { LedModal } from "./LedModal";
 
 const SETTINGS_HOLD_MS = 3000;
+const SINGLE_HOLD_MS = 800;
 
 // A: Instrument panel — thin rules, mono numerals, gauge feel.
 export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: RizeResult; rizeUpdatedAt?: number; weeklyGoal: number; events?: ClockEvent[] }) {
@@ -31,10 +33,13 @@ export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: Rize
   const [range, setRange] = useState<ChartRange>(7);
   const [goalTab, setGoalTab] = useState<GoalTab | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<QuickTimeTarget | null>(null);
   const [holdProgress, setHoldProgress] = useState<number | null>(null);
+  const [singleHold, setSingleHold] = useState<{ side: "in" | "out"; progress: number } | null>(null);
   const inPtrs = useRef(new Set<number>());
   const outPtrs = useRef(new Set<number>());
   const holdRaf = useRef<number | null>(null);
+  const singleHoldRaf = useRef<number | null>(null);
   const suppressClick = useRef(false);
   const ledCtl = useLed(ledOpen);
   const queryClient = useQueryClient();
@@ -74,11 +79,20 @@ export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: Rize
     setHoldProgress(null);
   };
 
-  useEffect(() => cancelHold, []);
+  const cancelSingleHold = () => {
+    if (singleHoldRaf.current != null) {
+      cancelAnimationFrame(singleHoldRaf.current);
+      singleHoldRaf.current = null;
+    }
+    setSingleHold(null);
+  };
+
+  useEffect(() => () => { cancelHold(); cancelSingleHold(); }, []);
 
   const onClockPointerDown = (s: "in" | "out", e: React.PointerEvent<HTMLButtonElement>) => {
     (s === "in" ? inPtrs : outPtrs).current.add(e.pointerId);
     if (inPtrs.current.size > 0 && outPtrs.current.size > 0 && holdRaf.current == null) {
+      cancelSingleHold();
       suppressClick.current = true;
       const startedAt = performance.now();
       const tick = (now: number) => {
@@ -96,12 +110,33 @@ export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: Rize
       };
       setHoldProgress(0);
       holdRaf.current = requestAnimationFrame(tick);
+      return;
+    }
+    if ((inPtrs.current.size > 0) !== (outPtrs.current.size > 0) && singleHoldRaf.current == null) {
+      const startedAt = performance.now();
+      const tick = (now: number) => {
+        const pct = Math.min(1, (now - startedAt) / SINGLE_HOLD_MS);
+        setSingleHold({ side: s, progress: pct });
+        if (pct >= 1) {
+          singleHoldRaf.current = null;
+          setSingleHold(null);
+          suppressClick.current = true;
+          inPtrs.current.clear();
+          outPtrs.current.clear();
+          setEditTarget(resolveQuickTimeTarget(events, s, p.nowMs || Date.now()));
+          return;
+        }
+        singleHoldRaf.current = requestAnimationFrame(tick);
+      };
+      setSingleHold({ side: s, progress: 0 });
+      singleHoldRaf.current = requestAnimationFrame(tick);
     }
   };
 
   const onClockPointerEnd = (s: "in" | "out", e: React.PointerEvent<HTMLButtonElement>) => {
     (s === "in" ? inPtrs : outPtrs).current.delete(e.pointerId);
     if (inPtrs.current.size === 0 || outPtrs.current.size === 0) cancelHold();
+    if ((s === "in" ? inPtrs : outPtrs).current.size === 0) cancelSingleHold();
     if (inPtrs.current.size === 0 && outPtrs.current.size === 0 && suppressClick.current) {
       setTimeout(() => { suppressClick.current = false; }, 0);
     }
@@ -183,8 +218,24 @@ export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: Rize
                   else p.setStatus(s);
                 }}
                 style={{ "--c": `var(--status-${s})` } as React.CSSProperties}
-                className={`h-11 select-none rounded-md border-2 font-mono text-base uppercase transition-all active:scale-95 ${p.status === s ? "border-[var(--c)] bg-[var(--c)] text-primary-foreground shadow-[0_0_20px_-2px_var(--c)]" : "border-[var(--c)]/40 text-[var(--c)]"}`}
+                className={`relative flex h-11 select-none items-center justify-center gap-2 rounded-md border-2 font-mono text-base uppercase transition-all active:scale-95 ${p.status === s ? "border-[var(--c)] bg-[var(--c)] text-primary-foreground shadow-[0_0_20px_-2px_var(--c)]" : "border-[var(--c)]/40 text-[var(--c)]"}`}
               >
+                {singleHold?.side === s && singleHold.progress > 0.15 && (
+                  <svg width="18" height="18" viewBox="0 0 20 20" className="-rotate-90" aria-hidden="true">
+                    <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
+                    <circle
+                      cx="10"
+                      cy="10"
+                      r="7"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeDasharray={2 * Math.PI * 7}
+                      strokeDashoffset={2 * Math.PI * 7 * (1 - singleHold.progress)}
+                    />
+                  </svg>
+                )}
                 {s === "in" ? "Clock in" : s === "break" ? "Break" : "Clock out"}
               </button>
             ))}
@@ -241,6 +292,7 @@ export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: Rize
     <div className="flex w-[84px] shrink-0 border-l border-border px-2 py-3"><DaylightBar /></div>
     {holdProgress !== null && <SettingsHoldIndicator progress={holdProgress} />}
     {settingsOpen && <SettingsModal events={events} onClose={() => setSettingsOpen(false)} />}
+    {editTarget && <TimeEditSheet target={editTarget} events={events} onClose={() => setEditTarget(null)} />}
     {p.picking && <BreakPicker onPick={p.startBreak} onCancel={p.cancelBreakPicker} />}
     {p.status === "break" && p.breakInfo && !p.picking && (
       <BreakOverlay kind={p.breakInfo.kind} startedAt={p.breakInfo.startedAt} now={Math.max(p.nowMs, p.breakInfo.startedAt)} onResume={() => p.setStatus("in")} onClockOut={() => p.setStatus("out")} />

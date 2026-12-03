@@ -145,6 +145,71 @@ export function mergeRizeWithLocal(
   };
 }
 
+export type QuickTimeTarget =
+  | { mode: "edit"; kind: "in" | "out"; event: ClockEvent & { id: string }; initialMs: number }
+  | { mode: "add"; kind: "in" | "out"; event: null; initialMs: number };
+
+function calendarDate(ms: number, tz: string): string {
+  if (tz === LOCATION.timeZone) return workshopDate(new Date(ms));
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ms));
+  const v = (n: string) => parts.find((p) => p.type === n)?.value ?? "";
+  return `${v("year")}-${v("month")}-${v("day")}`;
+}
+
+export function resolveQuickTimeTarget(
+  events: ClockEvent[],
+  kind: "in" | "out",
+  nowMs: number,
+  tz = LOCATION.timeZone,
+): QuickTimeTarget {
+  const today = calendarDate(nowMs, tz);
+  const latestToday = [...events]
+    .filter((e): e is ClockEvent & { id: string } => Boolean(e.id) && e.kind === kind && calendarDate(e.at, tz) === today)
+    .sort((a, b) => b.at - a.at)[0];
+
+  if (kind === "out") {
+    const state = latestClockState(events);
+    if (state.status !== "out") {
+      return { mode: "add", kind: "out", event: null, initialMs: nowMs };
+    }
+    if (latestToday) {
+      return { mode: "edit", kind: "out", event: latestToday, initialMs: latestToday.at };
+    }
+    return { mode: "add", kind: "out", event: null, initialMs: nowMs };
+  }
+
+  if (latestToday) {
+    return { mode: "edit", kind: "in", event: latestToday, initialMs: latestToday.at };
+  }
+  return { mode: "add", kind: "in", event: null, initialMs: nowMs };
+}
+
+export function validateQuickTimeEdit(
+  events: ClockEvent[],
+  target: QuickTimeTarget,
+  candidateMs: number,
+  nowMs: number,
+): string | null {
+  if (candidateMs > nowMs) return "Time cannot be in the future";
+
+  const sorted = [...events].sort((a, b) => a.at - b.at);
+  if (target.kind === "out") {
+    const priorIn = target.mode === "edit"
+      ? [...sorted].reverse().find((e) => e.kind === "in" && e.id !== target.event.id && e.at < target.event.at)
+      : [...sorted].reverse().find((e) => e.kind === "in");
+    if (priorIn && candidateMs <= priorIn.at) {
+      return "Clock out must be after clock in";
+    }
+  } else if (target.mode === "edit") {
+    const nextOut = sorted.find((e) => e.kind === "out" && e.id !== target.event.id && e.at > target.event.at);
+    if (nextOut && candidateMs >= nextOut.at) {
+      return "Clock in must be before clock out";
+    }
+  }
+
+  return null;
+}
+
 /**
  * Builds dashboard metrics purely from the app's internal clock log,
  * completely independent of Rize. Always returns valid metrics (0 when empty).
