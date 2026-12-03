@@ -3,8 +3,10 @@ export const MAX_WEEKLY_HOURS = 100;
 export const DEFAULT_WEEKLY_HOURS = 40;
 export const GOAL_STEP = 0.5;
 export const CHART_MODE_KEY = "workshop:chart-mode";
+export const CHART_RANGE_KEY = "workshop:chart-range";
 
 export type ChartMode = "line" | "bar";
+export type ChartRange = 7 | 14;
 
 const roundHalf = (n: number) => Math.round(n * 2) / 2;
 

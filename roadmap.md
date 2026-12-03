@@ -4,7 +4,7 @@
 - [x] Add Google/Lovable sign-in and private saved profiles; verified saving, reloading, and sign-out with a temporary signed-in user, plus 1024x600 dashboard fit and mobile sign-in.
 
 - [x] Official Spotify embed on screen A (sample playlist until user sends theirs).
-- [x] Rolling last 7 days chart
+- [x] Rolling chart: line or bar view over the last 7 or 14 days, with editable week/month goals
 - [x] Week/month progress tiles beside hours worked
 - [x] Vertical daylight bar in month block
 - [x] Daylight bar as full-height right strip

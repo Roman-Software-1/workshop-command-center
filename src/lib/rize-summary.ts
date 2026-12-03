@@ -1,9 +1,11 @@
 import { LOCATION } from "./panel-data";
 
 export type RizeBucket = { date: string; workHours: number; focusTime: number; breakTime: number; meetingTime: number };
+export type RizeDay = { day: string; h: number | null; date: string };
 export type RizeMetrics = {
   today: { hoursWorkedMin: number; focusMin: number; breakMin: number; meetingMin: number };
   week: { day: string; h: number | null }[];
+  fortnight: RizeDay[];
   month: { label: string; year: number; month: number; hours: (number | null)[] };
   weekHours: number;
   monthHours: number;
@@ -29,10 +31,11 @@ export function workshopMidnightUtc(date: string): string {
   }
   return new Date(`${date}T05:00:00Z`).toISOString();
 }
+export const CHART_DAYS = 14;
 export function rizeDateRange(now: Date) {
   const today = workshopDate(now);
   const monthStart = `${today.slice(0, 7)}-01`;
-  const rollingStart = shiftDate(today, -6);
+  const rollingStart = shiftDate(today, -(CHART_DAYS - 1));
   return { today, start: rollingStart < monthStart ? rollingStart : monthStart, end: today };
 }
 
@@ -47,10 +50,11 @@ export function publicRizeMetrics(buckets: RizeBucket[], today: string, tracked?
   const d = new Date(`${today}T12:00:00Z`);
   const year = d.getUTCFullYear(), month = d.getUTCMonth();
   const sinceMonday = (d.getUTCDay() + 6) % 7;
-  const week = Array.from({ length: 7 }, (_, i) => {
-    const date = shiftDate(today, i - 6);
-    return { day: i === 6 ? "Today" : new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`)), h: hours(date) };
+  const days: RizeDay[] = Array.from({ length: CHART_DAYS }, (_, i) => {
+    const date = shiftDate(today, i - (CHART_DAYS - 1));
+    return { day: i === CHART_DAYS - 1 ? "Today" : new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`)), h: hours(date), date };
   });
+  const week = days.slice(-7).map(({ day, h }) => ({ day, h }));
   const monthHours = Array.from({ length: new Date(Date.UTC(year, month + 1, 0)).getUTCDate() }, (_, i) => {
     const date = `${today.slice(0, 7)}-${String(i + 1).padStart(2, "0")}`;
     return date > today ? null : hours(date);
@@ -58,6 +62,7 @@ export function publicRizeMetrics(buckets: RizeBucket[], today: string, tracked?
   return {
     today: { hoursWorkedMin: Math.floor(workSeconds(today) / 60), focusMin: Math.floor(seconds(current?.focusTime) / 60), breakMin: Math.floor(seconds(current?.breakTime) / 60), meetingMin: Math.floor(seconds(current?.meetingTime) / 60) },
     week,
+    fortnight: days,
     month: { label: new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(d), year, month, hours: monthHours },
     weekHours: week.slice(6 - sinceMonday).reduce((sum, b) => sum + (b.h ?? 0), 0),
     monthHours: monthHours.reduce<number>((sum, h) => sum + (h ?? 0), 0),

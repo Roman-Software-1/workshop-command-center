@@ -5,10 +5,10 @@ import { BarChart2, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { daylightFor, minutesInZone, type DayLight } from "@/lib/sun";
 import { heatColor, LOCATION, STATUS_LABEL, fmtMin, fmtHMS, liveWorkedSeconds } from "@/lib/panel-data";
-import { CHART_MODE_KEY, dailyGoalFromWeekly, formatGoalHours, monthlyGoalFromWeekly, type ChartMode } from "@/lib/goals";
+import { CHART_MODE_KEY, CHART_RANGE_KEY, dailyGoalFromWeekly, formatGoalHours, monthlyGoalFromWeekly, type ChartMode, type ChartRange } from "@/lib/goals";
 import { setPanelGoals } from "@/lib/goals.functions";
 import { panelGoalsQuery } from "@/lib/goals.queries";
-import { publicRizeMetrics, workshopDate, type RizeMetrics, type RizeResult } from "@/lib/rize-summary";
+import { publicRizeMetrics, workshopDate, type RizeDay, type RizeMetrics, type RizeResult } from "@/lib/rize-summary";
 import type { Panel } from "./usePanel";
 import { IndicatorLight } from "./IndicatorLights";
 import { SpotifyWidget } from "./SpotifyWidget";
@@ -24,6 +24,7 @@ import { LedModal } from "./LedModal";
 export function VariantA({ p, rize, rizeUpdatedAt, weeklyGoal }: { p: Panel; rize: RizeResult; rizeUpdatedAt?: number; weeklyGoal: number }) {
   const [ledOpen, setLedOpen] = useState(false);
   const [chartMode, setChartMode] = useState<ChartMode>("line");
+  const [range, setRange] = useState<ChartRange>(7);
   const [goalTab, setGoalTab] = useState<GoalTab | null>(null);
   const ledCtl = useLed(ledOpen);
   const queryClient = useQueryClient();
@@ -40,8 +41,13 @@ export function VariantA({ p, rize, rizeUpdatedAt, weeklyGoal }: { p: Panel; riz
     try {
       const saved = window.localStorage.getItem(CHART_MODE_KEY);
       if (saved === "bar" || saved === "line") setChartMode(saved);
+      if (window.localStorage.getItem(CHART_RANGE_KEY) === "14") setRange(14);
     } catch { /* ignore storage errors */ }
   }, []);
+  const pickRange = (next: ChartRange) => {
+    setRange(next);
+    try { window.localStorage.setItem(CHART_RANGE_KEY, String(next)); } catch { /* ignore */ }
+  };
   const toggleChart = () => {
     setChartMode((prev) => {
       const next: ChartMode = prev === "line" ? "bar" : "line";
@@ -52,7 +58,7 @@ export function VariantA({ p, rize, rizeUpdatedAt, weeklyGoal }: { p: Panel; riz
   // No sample numbers on the connected display, including during outages.
   const empty = publicRizeMetrics([], workshopDate(new Date()));
   const metrics = rize.metrics;
-  const week = metrics?.week ?? empty.week.map((d) => ({ ...d, h: null }));
+  const days = (metrics?.fortnight ?? empty.fortnight.map((d) => ({ ...d, h: null }))).slice(-range);
   const month = metrics?.month ?? { ...empty.month, hours: empty.month.hours.map(() => null) };
   const dailyGoal = dailyGoalFromWeekly(weeklyGoal);
   const monthGoal = monthlyGoalFromWeekly(weeklyGoal, month.year, month.month);
@@ -121,11 +127,25 @@ export function VariantA({ p, rize, rizeUpdatedAt, weeklyGoal }: { p: Panel; riz
           <div className="grid min-h-0 flex-1 grid-cols-[1fr_360px] divide-x divide-border border-b border-border">
           <div className="flex min-h-0 flex-col px-6 pt-3 pb-2">
             <div className="flex items-center justify-between gap-2">
-              <Label>Last 7 days · hours</Label>
+              <Label>Last {range} days · hours</Label>
               <div className="mb-2 flex items-center gap-2">
                 <span className="font-mono text-xs text-muted-foreground">
-                  {metrics ? `${week.reduce((t, d) => t + (d.h ?? 0), 0).toFixed(1)}h` : "—"} / {formatGoalHours(weeklyGoal)} goal
+                  {metrics ? `${days.reduce((t, d) => t + (d.h ?? 0), 0).toFixed(1)}h` : "—"} / {formatGoalHours(weeklyGoal * (range / 7))} goal
                 </span>
+                <div className="flex overflow-hidden rounded border border-border bg-[var(--tile-raised)] font-mono text-[10px] uppercase">
+                  {([7, 14] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => pickRange(r)}
+                      aria-pressed={range === r}
+                      title={`Show the last ${r} days`}
+                      className={`px-1.5 py-0.5 transition-colors ${range === r ? "bg-[var(--status-in)] font-bold text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                    >
+                      {r}d
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   onClick={toggleChart}
@@ -137,7 +157,7 @@ export function VariantA({ p, rize, rizeUpdatedAt, weeklyGoal }: { p: Panel; riz
                 </button>
               </div>
             </div>
-            {chartMode === "line" ? <WeekChart week={week} dailyGoal={dailyGoal} /> : <WeekBars week={week} dailyGoal={dailyGoal} />}
+            {chartMode === "line" ? <WeekChart days={days} dailyGoal={dailyGoal} range={range} /> : <WeekBars days={days} dailyGoal={dailyGoal} range={range} />}
           </div>
             <MonthHeatmap month={month} available={metrics !== null} />
           </div>
@@ -225,11 +245,17 @@ const Gauge = ({ k, v }: { k: string; v: string }) => (
   <div className="border-r border-border px-5 py-1.5 last:border-r-0"><div className="truncate text-[10px] uppercase tracking-[0.25em] text-muted-foreground">{k}</div><div className="text-2xl font-extrabold">{v}</div></div>
 );
 
-function WeekChart({ week, dailyGoal }: { week: RizeMetrics["week"]; dailyGoal: number }) {
-  const W = 620, H = 200, pad = 26, max = Math.max(10, dailyGoal * 1.15, ...week.map((d) => d.h ?? 0));
-  const step = (W - pad * 2) / (week.length - 1);
+// Two-week views label bars with day-of-month numbers; the week view keeps weekday names.
+function dayLabel(d: RizeDay, range: ChartRange): string {
+  if (range === 7) return d.day;
+  return d.day === "Today" ? "Today" : String(Number(d.date.slice(8)));
+}
+
+function WeekChart({ days, dailyGoal, range }: { days: RizeDay[]; dailyGoal: number; range: ChartRange }) {
+  const W = 620, H = 200, pad = 26, max = Math.max(10, dailyGoal * 1.15, ...days.map((d) => d.h ?? 0));
+  const step = (W - pad * 2) / (days.length - 1);
   const y = (h: number) => H - pad - (h / max) * (H - pad * 2);
-  const pts = week.flatMap((d, i) => (d.h == null ? [] : [[pad + i * step, y(d.h)] as const]));
+  const pts = days.flatMap((d, i) => (d.h == null ? [] : [[pad + i * step, y(d.h)] as const]));
   const line = pts.map(([x, yy], i) => `${i ? "L" : "M"}${x},${yy}`).join(" ");
   const last = pts[pts.length - 1];
   const area = last ? `${line} L${last[0]},${H - pad} L${pad},${H - pad} Z` : "";
@@ -250,23 +276,23 @@ function WeekChart({ week, dailyGoal }: { week: RizeMetrics["week"]; dailyGoal: 
       <line x1={pad} x2={W - pad} y1={y(dailyGoal)} y2={y(dailyGoal)} stroke="var(--status-break)" strokeDasharray="6 6" />
       <path d={area} fill="url(#wk)" />
       <path d={line} fill="none" stroke="var(--status-in)" strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-      {week.map((d, i) => (
-        <g key={d.day}>
+      {days.map((d, i) => (
+        <g key={d.date}>
           {d.h != null && <circle cx={pad + i * step} cy={y(d.h)} r={i === pts.length - 1 ? 6 : 4} fill={i === pts.length - 1 ? "var(--status-in)" : "var(--background)"} stroke="var(--status-in)" strokeWidth="2" />}
-          <text x={pad + i * step} y={H - 6} textAnchor="middle" fontSize="12" fill={d.h == null ? "var(--muted-foreground)" : "var(--foreground)"} fontFamily="monospace">{d.day}</text>
+          <text x={pad + i * step} y={H - 6} textAnchor="middle" fontSize={range === 14 ? 9 : 12} fill={d.h == null ? "var(--muted-foreground)" : "var(--foreground)"} fontFamily="monospace">{dayLabel(d, range)}</text>
         </g>
       ))}
     </svg>
   );
 }
 
-function WeekBars({ week, dailyGoal }: { week: RizeMetrics["week"]; dailyGoal: number }) {
+function WeekBars({ days, dailyGoal, range }: { days: RizeDay[]; dailyGoal: number; range: ChartRange }) {
   const W = 620, H = 200, padL = 26, padR = 14, padT = 18, padB = 24;
-  const max = Math.max(10, dailyGoal * 1.15, ...week.map((d) => d.h ?? 0));
+  const max = Math.max(10, dailyGoal * 1.15, ...days.map((d) => d.h ?? 0));
   const plotH = H - padT - padB;
   const y = (h: number) => H - padB - (h / max) * plotH;
-  const slotW = (W - padL - padR) / week.length;
-  const barW = Math.min(48, slotW * 0.62);
+  const slotW = (W - padL - padR) / days.length;
+  const barW = Math.min(56, slotW * 0.86);
   const goalY = y(dailyGoal);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" className="min-h-0 w-full flex-1">
@@ -280,22 +306,22 @@ function WeekBars({ week, dailyGoal }: { week: RizeMetrics["week"]; dailyGoal: n
       <text x={W - padR} y={Math.max(11, goalY - 4)} textAnchor="end" fontSize="10" fill="var(--status-break)" fontFamily="monospace">
         {formatGoalHours(dailyGoal)} goal
       </text>
-      {week.map((d, i) => {
+      {days.map((d, i) => {
         const cx = padL + slotW * (i + 0.5);
         const val = d.h;
         const barH = val != null && val > 0 ? Math.max(2, (val / max) * plotH) : 0;
         const barY = H - padB - barH;
         const met = val != null && val >= dailyGoal;
-        const inside = barH >= 22;
+        const inside = barH >= 18;
         return (
-          <g key={d.day}>
+          <g key={d.date}>
             {barH > 0 && (
               <rect
                 x={cx - barW / 2}
                 y={barY}
                 width={barW}
                 height={barH}
-                rx={5}
+                rx={4}
                 fill="var(--status-in)"
                 fillOpacity={met ? 0.95 : 0.42}
               />
@@ -303,9 +329,9 @@ function WeekBars({ week, dailyGoal }: { week: RizeMetrics["week"]; dailyGoal: n
             {val != null && (
               <text
                 x={cx}
-                y={inside ? barY + 15 : barY - 5}
+                y={inside ? barY + 13 : barY - 5}
                 textAnchor="middle"
-                fontSize="11"
+                fontSize={range === 14 ? 9 : 11}
                 fontWeight="700"
                 fill={inside && met ? "var(--primary-foreground)" : "var(--foreground)"}
                 fontFamily="monospace"
@@ -313,8 +339,8 @@ function WeekBars({ week, dailyGoal }: { week: RizeMetrics["week"]; dailyGoal: n
                 {val === 0 ? "0" : val.toFixed(1)}
               </text>
             )}
-            <text x={cx} y={H - 6} textAnchor="middle" fontSize="12" fill={val == null ? "var(--muted-foreground)" : "var(--foreground)"} fontFamily="monospace">
-              {d.day}
+            <text x={cx} y={H - 6} textAnchor="middle" fontSize={range === 14 ? 9 : 12} fill={val == null ? "var(--muted-foreground)" : "var(--foreground)"} fontFamily="monospace">
+              {dayLabel(d, range)}
             </text>
           </g>
         );
