@@ -22,11 +22,9 @@ export function usePanel({ sync = false }: { sync?: boolean } = {}) {
   const [picking, setPicking] = useState(false);
   const [rizeUnsynced, setRizeUnsynced] = useState(false);
   const qc = useQueryClient();
-  const remote = useQuery({ ...clockStateQuery, enabled: sync });
   const eventsQuery = useQuery({ ...clockEventsQuery, enabled: sync });
   const sending = useRef(0);
   const pendingAction = useRef<ClockAction | null>(null);
-  const hydratedFromLog = useRef(false);
 
   const applyLocal = (s: ClockState) => {
     setStatus(s.status);
@@ -59,23 +57,11 @@ export function usePanel({ sync = false }: { sync?: boolean } = {}) {
     return () => clearInterval(id);
   }, [sync, rizeUnsynced, rizeMutation]);
 
-  // Hydrate initial status from the app's own clock log.
+  // Keep status synchronized with the app's own clock log (including edits from Settings).
   useEffect(() => {
-    if (!sync || !eventsQuery.data || hydratedFromLog.current) return;
-    hydratedFromLog.current = true;
-    if (eventsQuery.data.length > 0) applyLocal(latestClockState(eventsQuery.data));
+    if (!sync || !eventsQuery.data) return;
+    applyLocal(latestClockState(eventsQuery.data));
   }, [sync, eventsQuery.data]);
-
-  // Mirror external Rize changes unless a tap is in flight or waiting to sync.
-  useEffect(() => {
-    if (!sync || !remote.data || sending.current > 0 || rizeUnsynced) return;
-    const r = remote.data;
-    const differs = r.status !== status || (r.status === "break" && r.kind !== breakInfo?.kind);
-    if (differs) {
-      applyLocal(r);
-      void qc.invalidateQueries({ queryKey: clockEventsQuery.queryKey });
-    }
-  }, [sync, remote.data, rizeUnsynced, status, breakInfo?.kind, qc]);
 
   const dispatchSync = (action: ClockAction, atMs: number) => {
     const { kind, breakKind } = parseClockAction(action);

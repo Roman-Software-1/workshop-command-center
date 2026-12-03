@@ -144,3 +144,57 @@ export function mergeRizeWithLocal(
     },
   };
 }
+
+/**
+ * Builds dashboard metrics purely from the app's internal clock log,
+ * completely independent of Rize. Always returns valid metrics (0 when empty).
+ */
+export function localClockMetrics(
+  local: DailySeconds,
+  today: string,
+): { metrics: RizeMetrics; todayWorkSec: number; todayBreakSec: number } {
+  const workSec = (date: string) => local.work.get(date) ?? 0;
+  const todayWorkSec = workSec(today);
+  const todayBreakSec = local.break.get(today) ?? 0;
+
+  const d = new Date(`${today}T12:00:00Z`);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth();
+  const sinceMonday = (d.getUTCDay() + 6) % 7;
+
+  const fortnight: RizeDay[] = Array.from({ length: CHART_DAYS }, (_, i) => {
+    const date = shiftDate(today, i - (CHART_DAYS - 1));
+    const day = i === CHART_DAYS - 1
+      ? "Today"
+      : new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
+    return { day, h: workSec(date) / 3600, date };
+  });
+  const week = fortnight.slice(-7).map(({ day, h }) => ({ day, h }));
+  const monthHours = Array.from({ length: new Date(Date.UTC(year, month + 1, 0)).getUTCDate() }, (_, i) => {
+    const date = `${today.slice(0, 7)}-${String(i + 1).padStart(2, "0")}`;
+    return date > today ? null : workSec(date) / 3600;
+  });
+
+  return {
+    todayWorkSec,
+    todayBreakSec,
+    metrics: {
+      today: {
+        hoursWorkedMin: Math.floor(todayWorkSec / 60),
+        focusMin: 0,
+        breakMin: Math.floor(todayBreakSec / 60),
+        meetingMin: 0,
+      },
+      week,
+      fortnight,
+      month: {
+        label: new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(d),
+        year,
+        month,
+        hours: monthHours,
+      },
+      weekHours: week.slice(6 - sinceMonday).reduce((sum, b) => sum + (b.h ?? 0), 0),
+      monthHours: monthHours.reduce<number>((sum, h) => sum + (h ?? 0), 0),
+    },
+  };
+}

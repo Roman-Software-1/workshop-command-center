@@ -16,3 +16,5 @@
 - [x] Keep Rize minute checks active when the screen is marked hidden, and check immediately on focus/reconnect.
 - [x] Connect the owner's Rize account securely and verify account access.
 - [x] Replace design A sample totals and charts with public Rize aggregates, keeping detailed activity private; verified live reads, status controls, and the 1024x600 fit.
+- [x] Decouple design A dashboard display and status from Rize so it runs purely on internal `clock_events` while keeping ClickUp task timer active.
+- [x] Add 3-second dual-hold (Clock in + Clock out) clockwise progress indicator opening Settings with a time entry editor.

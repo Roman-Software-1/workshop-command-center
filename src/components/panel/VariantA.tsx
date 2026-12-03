@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { BarChart2, TrendingUp } from "lucide-react";
@@ -8,25 +8,34 @@ import { heatColor, LOCATION, STATUS_LABEL, fmtMin, fmtHMS } from "@/lib/panel-d
 import { CHART_MODE_KEY, CHART_RANGE_KEY, dailyGoalFromWeekly, formatGoalHours, monthlyGoalFromWeekly, type ChartMode, type ChartRange } from "@/lib/goals";
 import { setPanelGoals } from "@/lib/goals.functions";
 import { panelGoalsQuery } from "@/lib/goals.queries";
-import { publicRizeMetrics, workshopDate, type RizeDay, type RizeMetrics, type RizeResult } from "@/lib/rize-summary";
-import { localWorkTotals, mergeRizeWithLocal, type ClockEvent } from "@/lib/clock-log";
+import { workshopDate, type RizeDay, type RizeMetrics, type RizeResult } from "@/lib/rize-summary";
+import { localClockMetrics, localWorkTotals, type ClockEvent } from "@/lib/clock-log";
 import type { Panel } from "./usePanel";
 import { IndicatorLight } from "./IndicatorLights";
 import { SpotifyWidget } from "./SpotifyWidget";
 import { AccountButton } from "@/components/account/AccountButton";
 import { BreakOverlay, BreakPicker } from "./BreakOverlay";
 import { GoalDialog, type GoalTab } from "./GoalDialog";
+import { SettingsModal } from "./SettingsModal";
 import { BREAK_LABEL } from "@/lib/break";
 import { useLed } from "@/lib/led";
 import { LedPill } from "./LedPill";
 import { LedModal } from "./LedModal";
 
+const SETTINGS_HOLD_MS = 3000;
+
 // A: Instrument panel — thin rules, mono numerals, gauge feel.
-export function VariantA({ p, rize, weeklyGoal, events = [] }: { p: Panel; rize: RizeResult; rizeUpdatedAt?: number; weeklyGoal: number; events?: ClockEvent[] }) {
+export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: RizeResult; rizeUpdatedAt?: number; weeklyGoal: number; events?: ClockEvent[] }) {
   const [ledOpen, setLedOpen] = useState(false);
   const [chartMode, setChartMode] = useState<ChartMode>("line");
   const [range, setRange] = useState<ChartRange>(7);
   const [goalTab, setGoalTab] = useState<GoalTab | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [holdProgress, setHoldProgress] = useState<number | null>(null);
+  const inPtrs = useRef(new Set<number>());
+  const outPtrs = useRef(new Set<number>());
+  const holdRaf = useRef<number | null>(null);
+  const suppressClick = useRef(false);
   const ledCtl = useLed(ledOpen);
   const queryClient = useQueryClient();
   const saveGoalFn = useServerFn(setPanelGoals);
@@ -56,20 +65,61 @@ export function VariantA({ p, rize, weeklyGoal, events = [] }: { p: Panel; rize:
       return next;
     });
   };
-  // No sample numbers on the connected display, including during outages.
+
+  const cancelHold = () => {
+    if (holdRaf.current != null) {
+      cancelAnimationFrame(holdRaf.current);
+      holdRaf.current = null;
+    }
+    setHoldProgress(null);
+  };
+
+  useEffect(() => cancelHold, []);
+
+  const onClockPointerDown = (s: "in" | "out", e: React.PointerEvent<HTMLButtonElement>) => {
+    (s === "in" ? inPtrs : outPtrs).current.add(e.pointerId);
+    if (inPtrs.current.size > 0 && outPtrs.current.size > 0 && holdRaf.current == null) {
+      suppressClick.current = true;
+      const startedAt = performance.now();
+      const tick = (now: number) => {
+        const pct = Math.min(1, (now - startedAt) / SETTINGS_HOLD_MS);
+        setHoldProgress(pct);
+        if (pct >= 1) {
+          holdRaf.current = null;
+          setHoldProgress(null);
+          inPtrs.current.clear();
+          outPtrs.current.clear();
+          setSettingsOpen(true);
+          return;
+        }
+        holdRaf.current = requestAnimationFrame(tick);
+      };
+      setHoldProgress(0);
+      holdRaf.current = requestAnimationFrame(tick);
+    }
+  };
+
+  const onClockPointerEnd = (s: "in" | "out", e: React.PointerEvent<HTMLButtonElement>) => {
+    (s === "in" ? inPtrs : outPtrs).current.delete(e.pointerId);
+    if (inPtrs.current.size === 0 || outPtrs.current.size === 0) cancelHold();
+    if (inPtrs.current.size === 0 && outPtrs.current.size === 0 && suppressClick.current) {
+      setTimeout(() => { suppressClick.current = false; }, 0);
+    }
+  };
+
+  // Pure internal clock log metrics — independent of Rize.
   const nowMs = p.nowMs || Date.now();
   const today = workshopDate(new Date(nowMs));
-  const empty = publicRizeMetrics([], today);
   const local = localWorkTotals(events, nowMs);
-  const merged = mergeRizeWithLocal(rize.metrics, local, today);
-  const metrics = merged.metrics;
-  const days = (metrics?.fortnight ?? empty.fortnight.map((d) => ({ ...d, h: null }))).slice(-range);
-  const month = metrics?.month ?? { ...empty.month, hours: empty.month.hours.map(() => null) };
+  const computed = localClockMetrics(local, today);
+  const metrics = computed.metrics;
+  const days = metrics.fortnight.slice(-range);
+  const month = metrics.month;
   const dailyGoal = dailyGoalFromWeekly(weeklyGoal);
   const monthGoal = monthlyGoalFromWeekly(weeklyGoal, month.year, month.month);
   const monthShort = month.label.slice(0, 3);
   const minutes = (value: number | undefined) => value === undefined ? "—" : fmtMin(value);
-  const worked = metrics ? fmtHMS(Math.floor(merged.todayWorkSec)) : null;
+  const worked = fmtHMS(Math.floor(computed.todayWorkSec));
   return (
     <div className="flex h-full">
     <div className="flex h-full min-w-0 flex-1 flex-col">
@@ -79,24 +129,14 @@ export function VariantA({ p, rize, weeklyGoal, events = [] }: { p: Panel; rize:
           <div className="grid grid-cols-[1.12fr_0.88fr] divide-x divide-border border-b border-border">
             <div className="flex items-center gap-5 px-6 py-2.5">
               <div className="flex flex-1 flex-col items-center text-center">
-                <Label>
-                  <span title={rize.updatedAt ? `Updated ${rize.updatedAt}` : undefined}>
-                    Hours worked{p.rizeUnsynced ? " · Rize not synced" : rize.error ? " · Offline" : ""}
-                  </span>
-                </Label>
+                <Label>Hours worked</Label>
                 <div className="flex items-baseline whitespace-nowrap font-mono leading-none tabular-nums">
-                  {worked ? (
-                    <>
-                      <span className="text-6xl font-extrabold tracking-tight">{worked.h}</span>
-                      <span className="ml-0.5 mr-2.5 text-2xl font-semibold text-muted-foreground">h</span>
-                      <span className="text-6xl font-extrabold tracking-tight">{worked.m}</span>
-                      <span className="ml-0.5 mr-2.5 text-2xl font-semibold text-muted-foreground">m</span>
-                      <span className="text-2xl font-bold text-muted-foreground">{worked.s}</span>
-                      <span className="ml-0.5 text-sm font-semibold text-muted-foreground/70">s</span>
-                    </>
-                  ) : (
-                    <span className="text-6xl font-extrabold">—</span>
-                  )}
+                  <span className="text-6xl font-extrabold tracking-tight">{worked.h}</span>
+                  <span className="ml-0.5 mr-2.5 text-2xl font-semibold text-muted-foreground">h</span>
+                  <span className="text-6xl font-extrabold tracking-tight">{worked.m}</span>
+                  <span className="ml-0.5 mr-2.5 text-2xl font-semibold text-muted-foreground">m</span>
+                  <span className="text-2xl font-bold text-muted-foreground">{worked.s}</span>
+                  <span className="ml-0.5 text-sm font-semibold text-muted-foreground/70">s</span>
                 </div>
                 <div className="mt-2 font-mono text-base text-muted-foreground">
                   Break <span className="text-[var(--status-break)]">{minutes(metrics?.today.breakMin)}</span>
@@ -122,7 +162,20 @@ export function VariantA({ p, rize, weeklyGoal, events = [] }: { p: Panel; rize:
 
           <div className="grid shrink-0 grid-cols-3 gap-3 border-b border-border px-3 py-2">
             {(["in", "break", "out"] as const).map((s) => (
-              <button key={s} onClick={() => (s === "break" ? p.openBreakPicker() : p.setStatus(s))} style={{ "--c": `var(--status-${s})` } as React.CSSProperties} className={`h-11 rounded-md border-2 font-mono text-base uppercase transition-all active:scale-95 ${p.status === s ? "border-[var(--c)] bg-[var(--c)] text-primary-foreground shadow-[0_0_20px_-2px_var(--c)]" : "border-[var(--c)]/40 text-[var(--c)]"}`}>
+              <button
+                key={s}
+                onPointerDown={s === "break" ? undefined : (e) => onClockPointerDown(s, e)}
+                onPointerUp={s === "break" ? undefined : (e) => onClockPointerEnd(s, e)}
+                onPointerCancel={s === "break" ? undefined : (e) => onClockPointerEnd(s, e)}
+                onPointerLeave={s === "break" ? undefined : (e) => onClockPointerEnd(s, e)}
+                onClick={() => {
+                  if (s !== "break" && suppressClick.current) return;
+                  if (s === "break") p.openBreakPicker();
+                  else p.setStatus(s);
+                }}
+                style={{ "--c": `var(--status-${s})` } as React.CSSProperties}
+                className={`h-11 select-none rounded-md border-2 font-mono text-base uppercase transition-all active:scale-95 ${p.status === s ? "border-[var(--c)] bg-[var(--c)] text-primary-foreground shadow-[0_0_20px_-2px_var(--c)]" : "border-[var(--c)]/40 text-[var(--c)]"}`}
+              >
                 {s === "in" ? "Clock in" : s === "break" ? "Break" : "Clock out"}
               </button>
             ))}
@@ -168,15 +221,17 @@ export function VariantA({ p, rize, weeklyGoal, events = [] }: { p: Panel; rize:
 
           <div className="grid shrink-0 grid-cols-4 border-b border-border font-mono">
             <Gauge k="Tasks" v="—" />
-            <Gauge k="Focus time" v={minutes(metrics?.today.focusMin)} />
+            <Gauge k="Focus time" v="—" />
             <Gauge k="Focus score" v="—" />
-            <Gauge k="Meeting time" v={minutes(metrics?.today.meetingMin)} />
+            <Gauge k="Meeting time" v="—" />
           </div>
           <div className="shrink-0 px-4 py-2"><SpotifyWidget /></div>
         </section>
       </div>
     </div>
     <div className="flex w-[84px] shrink-0 border-l border-border px-2 py-3"><DaylightBar /></div>
+    {holdProgress !== null && <SettingsHoldIndicator progress={holdProgress} />}
+    {settingsOpen && <SettingsModal events={events} onClose={() => setSettingsOpen(false)} />}
     {p.picking && <BreakPicker onPick={p.startBreak} onCancel={p.cancelBreakPicker} />}
     {p.status === "break" && p.breakInfo && !p.picking && (
       <BreakOverlay kind={p.breakInfo.kind} startedAt={p.breakInfo.startedAt} now={Math.max(p.nowMs, p.breakInfo.startedAt)} onResume={() => p.setStatus("in")} onClockOut={() => p.setStatus("out")} />
@@ -383,6 +438,36 @@ function MonthHeatmap({ month, available }: { month: RizeMetrics["month"]; avail
         More
       </div>
     </div>
+    </div>
+  );
+}
+
+function SettingsHoldIndicator({ progress }: { progress: number }) {
+  const r = 34;
+  const c = 2 * Math.PI * r;
+  return (
+    <div
+      role="status"
+      aria-label="Opening settings"
+      className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/45 backdrop-blur-sm"
+    >
+      <div className="flex flex-col items-center gap-2 rounded-2xl border border-border bg-card/95 px-6 py-5 shadow-2xl">
+        <svg width="84" height="84" viewBox="0 0 84 84" className="-rotate-90">
+          <circle cx="42" cy="42" r={r} fill="none" stroke="var(--border)" strokeWidth="6" />
+          <circle
+            cx="42"
+            cy="42"
+            r={r}
+            fill="none"
+            stroke="var(--status-in)"
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={c * (1 - progress)}
+          />
+        </svg>
+        <div className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">Hold for settings</div>
+      </div>
     </div>
   );
 }

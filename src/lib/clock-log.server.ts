@@ -58,6 +58,34 @@ export async function recordClockEvent(action: ClockAction, source: "panel" | "r
   return toEvent(data);
 }
 
+export async function updateClockEventRow(input: {
+  id: string;
+  kind: ClockEvent["kind"];
+  breakKind: BreakKind | null;
+  atIso: string;
+}): Promise<ClockEvent> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data, error } = await supabaseAdmin
+    .from("clock_events")
+    .update({
+      kind: input.kind,
+      break_kind: input.kind === "break" ? (input.breakKind ?? "general") : null,
+      at: input.atIso,
+    })
+    .eq("id", input.id)
+    .select("id, kind, break_kind, at, source")
+    .single();
+  if (error || !data) throw new Error("Could not update clock event");
+  return toEvent(data);
+}
+
+export async function deleteClockEventRow(id: string): Promise<{ id: string }> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { error } = await supabaseAdmin.from("clock_events").delete().eq("id", id);
+  if (error) throw new Error("Could not delete clock event");
+  return { id };
+}
+
 const PANEL_GRACE_MS = 20_000;
 
 /** Records an external Rize session change in clock_events so the local log stays complete. */

@@ -29,19 +29,28 @@ export async function readClockState(): Promise<ClockState> {
 }
 
 export async function applyClockAction(action: ClockAction): Promise<ClockState> {
-  const current = await gql(`{ currentSession { ${SESSION} } }`);
-  if (current["currentSession"] && clockStateFrom(current["currentSession"]).status !== "out") {
-    const stop = await gql("mutation { stopSessionTimer(input:{}) { errors { message } } }");
-    if (stop["stopSessionTimer"]?.errors?.length) throw new Error("Rize could not stop the session");
-  }
-  const next = sessionFor(action);
   await syncClickUpTimer(action);
-  if (!next) return { status: "out", kind: null, startedAt: null };
-  const d = await gql(
-    `mutation($type:String!,$title:String,$length:Int){ startSessionTimer(input:{type:$type,title:$title,length:$length}) { errors { message } session { ${SESSION} } } }`,
-    next,
-  );
-  const r = d["startSessionTimer"];
-  if (r?.errors?.length) throw new Error("Rize could not start the session");
-  return clockStateFrom(r?.session ?? null);
+  const next = sessionFor(action);
+  try {
+    const current = await gql(`{ currentSession { ${SESSION} } }`);
+    if (current["currentSession"] && clockStateFrom(current["currentSession"]).status !== "out") {
+      const stop = await gql("mutation { stopSessionTimer(input:{}) { errors { message } } }");
+      if (stop["stopSessionTimer"]?.errors?.length) throw new Error("Rize could not stop the session");
+    }
+    if (!next) return { status: "out", kind: null, startedAt: null };
+    const d = await gql(
+      `mutation($type:String!,$title:String,$length:Int){ startSessionTimer(input:{type:$type,title:$title,length:$length}) { errors { message } session { ${SESSION} } } }`,
+      next,
+    );
+    const r = d["startSessionTimer"];
+    if (r?.errors?.length) throw new Error("Rize could not start the session");
+    return clockStateFrom(r?.session ?? null);
+  } catch (err) {
+    console.error("Background Rize session sync failed (ClickUp already synced)", err);
+    return {
+      status: action === "in" ? "in" : action === "out" ? "out" : "break",
+      kind: action.startsWith("break:") ? (action.slice(6) as ClockState["kind"]) : null,
+      startedAt: action === "out" ? null : Date.now(),
+    };
+  }
 }

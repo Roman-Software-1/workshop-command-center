@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { latestClockState, localWorkTotals, mergeRizeWithLocal, type ClockEvent } from "@/lib/clock-log";
+import { latestClockState, localClockMetrics, localWorkTotals, mergeRizeWithLocal, type ClockEvent } from "@/lib/clock-log";
 import { publicRizeMetrics } from "@/lib/rize-summary";
 import { rizeTotalsQuery } from "@/lib/rize.queries";
 
@@ -71,5 +71,22 @@ describe("clock-log", () => {
   it("polls Rize totals every 5 minutes", () => {
     expect(rizeTotalsQuery.refetchInterval).toBe(300_000);
     expect(rizeTotalsQuery.staleTime).toBe(300_000);
+  });
+
+  it("computes pure internal metrics without Rize influence, returning 0h when empty", () => {
+    const today = "2026-12-03";
+    const empty = localClockMetrics({ work: new Map(), break: new Map() }, today);
+    expect(empty.todayWorkSec).toBe(0);
+    expect(empty.todayBreakSec).toBe(0);
+    expect(empty.metrics.today.hoursWorkedMin).toBe(0);
+
+    const withEvents = localClockMetrics(
+      { work: new Map([[today, 5400]]), break: new Map([[today, 300]]) },
+      today,
+    );
+    expect(withEvents.todayWorkSec).toBe(5400);
+    expect(withEvents.todayBreakSec).toBe(300);
+    expect(withEvents.metrics.today.hoursWorkedMin).toBe(90);
+    expect(withEvents.metrics.today.breakMin).toBe(5);
   });
 });
