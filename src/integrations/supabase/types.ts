@@ -7,6 +7,11 @@ export type Json =
   | Json[]
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.18"
+  }
   public: {
     Tables: {
       clock_events: {
@@ -17,6 +22,7 @@ export type Database = {
           kind: string
           source: string
         }
+        ComputedFields: never
         Insert: {
           at?: string
           break_kind?: string | null
@@ -39,15 +45,16 @@ export type Database = {
           request_id: string | null
           revision: number
           schema_version: number
-          state: Json
+          state: NonNullable<Json>
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           device_id: string
           request_id?: string | null
           revision?: number
           schema_version?: number
-          state: Json
+          state: NonNullable<Json>
           updated_at?: string
         }
         Update: {
@@ -55,7 +62,7 @@ export type Database = {
           request_id?: string | null
           revision?: number
           schema_version?: number
-          state?: Json
+          state?: NonNullable<Json>
           updated_at?: string
         }
         Relationships: [
@@ -80,6 +87,7 @@ export type Database = {
           token_prefix: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           direction?: number
@@ -111,17 +119,18 @@ export type Database = {
           id: string
           label: string
           sort_order: number
-          state: Json
+          state: NonNullable<Json>
           swatch: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           custom?: boolean
           id: string
           label: string
           sort_order?: number
-          state: Json
+          state: NonNullable<Json>
           swatch?: string | null
           updated_at?: string
         }
@@ -131,7 +140,7 @@ export type Database = {
           id?: string
           label?: string
           sort_order?: number
-          state?: Json
+          state?: NonNullable<Json>
           swatch?: string | null
           updated_at?: string
         }
@@ -150,6 +159,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           applied_revision?: number
           applied_state?: Json | null
@@ -193,6 +203,7 @@ export type Database = {
           weekly_hours: number
           work_days: number[]
         }
+        ComputedFields: never
         Insert: {
           chart_mode?: string
           chart_range?: number
@@ -219,6 +230,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string
           created_at?: string
@@ -244,6 +256,7 @@ export type Database = {
           refresh_token: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           access_token?: string | null
           expires_at?: string | null
@@ -414,4 +427,3 @@ export const Constants = {
     Enums: {},
   },
 } as const
-
