@@ -34,7 +34,7 @@ function Page() {
   const { data: events } = useSuspenseQuery(clockEventsQuery);
   return (
     <Frame status={p.status} variant="a">
-      <VariantA p={p} rize={data} rizeUpdatedAt={dataUpdatedAt} weeklyGoal={goals.weeklyHours} events={events} />
+      <VariantA p={p} rize={data} rizeUpdatedAt={dataUpdatedAt} goals={goals} events={events} />
     </Frame>
   );
 }

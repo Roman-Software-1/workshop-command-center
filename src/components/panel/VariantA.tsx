@@ -5,7 +5,7 @@ import { BarChart2, Settings, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { daylightFor, minutesInZone, type DayLight } from "@/lib/sun";
 import { heatColor, LOCATION, STATUS_LABEL, fmtMin, fmtHMS } from "@/lib/panel-data";
-import { CHART_MODE_KEY, CHART_RANGE_KEY, dailyGoalFromWeekly, formatGoalHours, monthlyGoalFromWeekly, type ChartMode, type ChartRange } from "@/lib/goals";
+import { DEFAULT_WORK_DAYS, dailyGoalFromWeekly, formatGoalHours, monthlyGoalFromWeekly, type ChartMode, type ChartRange, type PanelGoals } from "@/lib/goals";
 import { setPanelGoals } from "@/lib/goals.functions";
 import { panelGoalsQuery } from "@/lib/goals.queries";
 import { workshopDate, type RizeDay, type RizeMetrics, type RizeResult } from "@/lib/rize-summary";
@@ -27,10 +27,8 @@ const SETTINGS_HOLD_MS = 3000;
 const SINGLE_HOLD_MS = 800;
 
 // A: Instrument panel — thin rules, mono numerals, gauge feel.
-export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: RizeResult; rizeUpdatedAt?: number; weeklyGoal: number; events?: ClockEvent[] }) {
+export function VariantA({ p, goals, events = [] }: { p: Panel; rize?: RizeResult; rizeUpdatedAt?: number; goals: PanelGoals; events?: ClockEvent[] }) {
   const [ledOpen, setLedOpen] = useState(false);
-  const [chartMode, setChartMode] = useState<ChartMode>("line");
-  const [range, setRange] = useState<ChartRange>(7);
   const [goalTab, setGoalTab] = useState<GoalTab | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<QuickTimeTarget | null>(null);
@@ -44,31 +42,32 @@ export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: Rize
   const ledCtl = useLed(ledOpen);
   const queryClient = useQueryClient();
   const saveGoalFn = useServerFn(setPanelGoals);
+  const weeklyGoal = goals.weeklyHours;
+  const workDays = goals.workDays ?? [...DEFAULT_WORK_DAYS];
+  const chartMode = goals.chartMode;
+  const range = goals.chartRange;
   const saveGoal = useMutation({
-    mutationFn: (weeklyHours: number) => saveGoalFn({ data: { weeklyHours } }),
+    mutationFn: (patch: { weeklyHours?: number; workDays?: number[]; chartMode?: ChartMode; chartRange?: ChartRange }) =>
+      saveGoalFn({ data: patch }),
+    onMutate: (patch) => {
+      const prev = queryClient.getQueryData<PanelGoals>(panelGoalsQuery.queryKey);
+      if (prev) queryClient.setQueryData<PanelGoals>(panelGoalsQuery.queryKey, { ...prev, ...patch });
+      return { prev };
+    },
     onSuccess: (res) => {
       queryClient.setQueryData(panelGoalsQuery.queryKey, res);
       setGoalTab(null);
     },
-    onError: () => toast.error("Could not save goal"),
+    onError: (_err, _patch, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(panelGoalsQuery.queryKey, ctx.prev);
+      toast.error("Could not save settings");
+    },
   });
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(CHART_MODE_KEY);
-      if (saved === "bar" || saved === "line") setChartMode(saved);
-      if (window.localStorage.getItem(CHART_RANGE_KEY) === "14") setRange(14);
-    } catch { /* ignore storage errors */ }
-  }, []);
   const pickRange = (next: ChartRange) => {
-    setRange(next);
-    try { window.localStorage.setItem(CHART_RANGE_KEY, String(next)); } catch { /* ignore */ }
+    if (next !== range) saveGoal.mutate({ chartRange: next });
   };
   const toggleChart = () => {
-    setChartMode((prev) => {
-      const next: ChartMode = prev === "line" ? "bar" : "line";
-      try { window.localStorage.setItem(CHART_MODE_KEY, next); } catch { /* ignore */ }
-      return next;
-    });
+    saveGoal.mutate({ chartMode: chartMode === "line" ? "bar" : "line" });
   };
 
   const cancelHold = () => {
@@ -150,8 +149,8 @@ export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: Rize
   const metrics = computed.metrics;
   const days = metrics.fortnight.slice(-range);
   const month = metrics.month;
-  const dailyGoal = dailyGoalFromWeekly(weeklyGoal);
-  const monthGoal = monthlyGoalFromWeekly(weeklyGoal, month.year, month.month);
+  const dailyGoal = dailyGoalFromWeekly(weeklyGoal, workDays);
+  const monthGoal = monthlyGoalFromWeekly(weeklyGoal, month.year, month.month, workDays);
   const monthShort = month.label.slice(0, 3);
   const minutes = (value: number | undefined) => value === undefined ? "—" : fmtMin(value);
   const worked = fmtHMS(Math.floor(computed.todayWorkSec));
@@ -301,6 +300,7 @@ export function VariantA({ p, weeklyGoal, events = [] }: { p: Panel; rize?: Rize
       <GoalDialog
         initialTab={goalTab}
         weeklyHours={weeklyGoal}
+        workDays={workDays}
         monthYear={month.year}
         monthIndex={month.month}
         monthShort={monthShort}

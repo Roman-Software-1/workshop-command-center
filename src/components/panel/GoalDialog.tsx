@@ -8,7 +8,9 @@ import {
   MAX_WEEKLY_HOURS,
   MIN_WEEKLY_HOURS,
   monthlyGoalFromWeekly,
+  normalizeWorkDays,
   weeklyGoalFromMonthly,
+  WORK_DAY_OPTIONS,
 } from "@/lib/goals";
 
 export type GoalTab = "week" | "month";
@@ -16,6 +18,7 @@ export type GoalTab = "week" | "month";
 export function GoalDialog({
   initialTab,
   weeklyHours,
+  workDays: initialWorkDays,
   monthYear,
   monthIndex,
   monthShort,
@@ -25,27 +28,39 @@ export function GoalDialog({
 }: {
   initialTab: GoalTab;
   weeklyHours: number;
+  workDays: number[];
   monthYear: number;
   monthIndex: number;
   monthShort: string;
   saving: boolean;
-  onSave: (nextWeekly: number) => Promise<void>;
+  onSave: (next: { weeklyHours: number; workDays: number[] }) => Promise<void>;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<GoalTab>(initialTab);
   const [weekly, setWeekly] = useState(() => clampWeeklyHours(weeklyHours));
+  const [workDays, setWorkDays] = useState<number[]>(() => normalizeWorkDays(initialWorkDays));
 
-  const daily = dailyGoalFromWeekly(weekly);
-  const monthly = monthlyGoalFromWeekly(weekly, monthYear, monthIndex);
-  const minMonthly = monthlyGoalFromWeekly(MIN_WEEKLY_HOURS, monthYear, monthIndex);
-  const maxMonthly = monthlyGoalFromWeekly(MAX_WEEKLY_HOURS, monthYear, monthIndex);
+  const toggleDay = (day: number) => {
+    setWorkDays((prev) => {
+      if (prev.includes(day)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((d) => d !== day);
+      }
+      return [...prev, day].sort((a, b) => a - b);
+    });
+  };
+
+  const daily = dailyGoalFromWeekly(weekly, workDays);
+  const monthly = monthlyGoalFromWeekly(weekly, monthYear, monthIndex, workDays);
+  const minMonthly = monthlyGoalFromWeekly(MIN_WEEKLY_HOURS, monthYear, monthIndex, workDays);
+  const maxMonthly = monthlyGoalFromWeekly(MAX_WEEKLY_HOURS, monthYear, monthIndex, workDays);
 
   const step = (dir: -1 | 1) => {
     if (tab === "week") {
       setWeekly((w) => clampWeeklyHours(w + dir * GOAL_STEP));
     } else {
       const nextMonthly = Math.min(maxMonthly, Math.max(minMonthly, Math.round((monthly + dir * GOAL_STEP) * 2) / 2));
-      setWeekly(weeklyGoalFromMonthly(nextMonthly, monthYear, monthIndex));
+      setWeekly(weeklyGoalFromMonthly(nextMonthly, monthYear, monthIndex, workDays));
     }
   };
 
@@ -115,6 +130,35 @@ export function GoalDialog({
           </button>
         </div>
 
+        <div className="mt-4">
+          <div className="mb-1.5 flex items-center justify-between text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
+            <span>Work days</span>
+            <span>{workDays.length}d / week</span>
+          </div>
+          <div className="grid grid-cols-7 gap-1.5">
+            {WORK_DAY_OPTIONS.map((opt) => {
+              const active = workDays.includes(opt.day);
+              return (
+                <button
+                  key={opt.day}
+                  type="button"
+                  aria-label={opt.name}
+                  aria-pressed={active}
+                  disabled={saving}
+                  onClick={() => toggleDay(opt.day)}
+                  className={`h-10 rounded-lg border text-sm font-bold transition-colors active:scale-95 ${
+                    active
+                      ? "border-[var(--status-in)] bg-[var(--status-in)] text-primary-foreground"
+                      : "border-border bg-muted/50 text-muted-foreground"
+                  }`}
+                >
+                  {opt.short}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="mt-5 grid grid-cols-2 gap-2.5">
           <button
             type="button"
@@ -127,7 +171,7 @@ export function GoalDialog({
           <button
             type="button"
             disabled={saving}
-            onClick={() => onSave(weekly)}
+            onClick={() => onSave({ weeklyHours: weekly, workDays })}
             className="h-11 rounded-lg bg-[var(--status-in)] text-sm font-bold uppercase tracking-wider text-primary-foreground active:scale-95 disabled:opacity-50"
           >
             {saving ? "Saving…" : "Save"}

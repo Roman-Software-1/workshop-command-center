@@ -186,19 +186,28 @@ export type Database = {
       }
       panel_goals: {
         Row: {
+          chart_mode: string
+          chart_range: number
           id: number
           updated_at: string
           weekly_hours: number
+          work_days: number[]
         }
         Insert: {
+          chart_mode?: string
+          chart_range?: number
           id?: number
           updated_at?: string
           weekly_hours?: number
+          work_days?: number[]
         }
         Update: {
+          chart_mode?: string
+          chart_range?: number
           id?: number
           updated_at?: string
           weekly_hours?: number
+          work_days?: number[]
         }
         Relationships: []
       }

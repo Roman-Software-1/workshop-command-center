@@ -36,6 +36,13 @@
       "when": 1796305970218,
       "tag": "0004_create_clock_events",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796307025857,
+      "tag": "0005_add_work_days_and_chart_prefs_to_panel_goals",
+      "breakpoints": true
     }
   ]
 }
