@@ -5,12 +5,14 @@ import { VariantA } from "@/components/panel/VariantA";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { rizeTotalsQuery } from "@/lib/rize.queries";
 import { panelGoalsQuery } from "@/lib/goals.queries";
+import { clockEventsQuery } from "@/lib/clock-log.queries";
 
 export const Route = createFileRoute("/a")({
   loader: ({ context }) =>
     Promise.all([
       context.queryClient.ensureQueryData(rizeTotalsQuery),
       context.queryClient.ensureQueryData(panelGoalsQuery),
+      context.queryClient.ensureQueryData(clockEventsQuery),
     ]),
   head: () => ({
     meta: [
@@ -29,9 +31,10 @@ function Page() {
   const p = usePanel({ sync: true });
   const { data, dataUpdatedAt } = useSuspenseQuery(rizeTotalsQuery);
   const { data: goals } = useSuspenseQuery(panelGoalsQuery);
+  const { data: events } = useSuspenseQuery(clockEventsQuery);
   return (
     <Frame status={p.status} variant="a">
-      <VariantA p={p} rize={data} rizeUpdatedAt={dataUpdatedAt} weeklyGoal={goals.weeklyHours} />
+      <VariantA p={p} rize={data} rizeUpdatedAt={dataUpdatedAt} weeklyGoal={goals.weeklyHours} events={events} />
     </Frame>
   );
 }

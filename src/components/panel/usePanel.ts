@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { SAMPLE_TASKS, type WorkStatus } from "@/lib/panel-data";
 import { BREAK_STORAGE_KEY, type BreakKind } from "@/lib/break";
 import { clockStateQuery } from "@/lib/rize.queries";
 import { setClockState } from "@/lib/rize.functions";
+import { clockEventsQuery } from "@/lib/clock-log.queries";
+import { logClockEvent } from "@/lib/clock-log.functions";
+import { latestClockState, parseClockAction, type ClockEvent } from "@/lib/clock-log";
 import type { ClockAction, ClockState } from "@/lib/rize-session";
 
-/** `sync` (design A) mirrors and drives Rize's live session; legacy designs stay local. */
+/** `sync` (design A) records taps in the app's own clock log first, then syncs Rize/ClickUp in the background. */
 export function usePanel({ sync = false }: { sync?: boolean } = {}) {
   const [status, setStatus] = useState<WorkStatus>("out");
   const [lights, setLights] = useState(true);
@@ -18,24 +20,73 @@ export function usePanel({ sync = false }: { sync?: boolean } = {}) {
   const [shiftStart, setShiftStart] = useState<number | null>(null);
   const [breakInfo, setBreakInfo] = useState<{ kind: BreakKind; startedAt: number } | null>(null);
   const [picking, setPicking] = useState(false);
+  const [rizeUnsynced, setRizeUnsynced] = useState(false);
   const qc = useQueryClient();
   const remote = useQuery({ ...clockStateQuery, enabled: sync });
+  const eventsQuery = useQuery({ ...clockEventsQuery, enabled: sync });
   const sending = useRef(0);
+  const pendingAction = useRef<ClockAction | null>(null);
+  const hydratedFromLog = useRef(false);
 
   const applyLocal = (s: ClockState) => {
     setStatus(s.status);
     setShiftStart(s.status === "in" ? s.startedAt : null);
     setBreakInfo(s.status === "break" && s.kind ? { kind: s.kind, startedAt: s.startedAt ?? Date.now() } : null);
   };
-  const mutation = useMutation({
+  const rizeMutation = useMutation({
     mutationFn: (action: ClockAction) => setClockState({ data: action }),
     onMutate: () => { sending.current++; },
-    onSuccess: (s) => { qc.setQueryData(clockStateQuery.queryKey, s); },
-    onError: () => { toast.error("Couldn't update Rize — showing Rize's current status."); },
-    onSettled: () => { sending.current--; void qc.invalidateQueries({ queryKey: clockStateQuery.queryKey }); },
+    onSuccess: (s) => {
+      pendingAction.current = null;
+      setRizeUnsynced(false);
+      qc.setQueryData(clockStateQuery.queryKey, s);
+    },
+    onError: (_err, action) => {
+      pendingAction.current = action;
+      setRizeUnsynced(true);
+    },
+    onSettled: () => { sending.current--; },
   });
-  // Mirror Rize unless a tap is still being sent (so the optimistic state doesn't flicker back).
-  useEffect(() => { if (sync && remote.data && sending.current === 0) applyLocal(remote.data); }, [sync, remote.data]);
+
+  // Quietly retry background Rize sync if a tap failed to reach Rize.
+  useEffect(() => {
+    if (!sync || !rizeUnsynced) return;
+    const id = setInterval(() => {
+      if (pendingAction.current && sending.current === 0) {
+        rizeMutation.mutate(pendingAction.current);
+      }
+    }, 15_000);
+    return () => clearInterval(id);
+  }, [sync, rizeUnsynced, rizeMutation]);
+
+  // Hydrate initial status from the app's own clock log.
+  useEffect(() => {
+    if (!sync || !eventsQuery.data || hydratedFromLog.current) return;
+    hydratedFromLog.current = true;
+    if (eventsQuery.data.length > 0) applyLocal(latestClockState(eventsQuery.data));
+  }, [sync, eventsQuery.data]);
+
+  // Mirror external Rize changes unless a tap is in flight or waiting to sync.
+  useEffect(() => {
+    if (!sync || !remote.data || sending.current > 0 || rizeUnsynced) return;
+    const r = remote.data;
+    const differs = r.status !== status || (r.status === "break" && r.kind !== breakInfo?.kind);
+    if (differs) {
+      applyLocal(r);
+      void qc.invalidateQueries({ queryKey: clockEventsQuery.queryKey });
+    }
+  }, [sync, remote.data, rizeUnsynced, status, breakInfo?.kind, qc]);
+
+  const dispatchSync = (action: ClockAction, atMs: number) => {
+    const { kind, breakKind } = parseClockAction(action);
+    const optimistic: ClockEvent = { kind, breakKind, at: atMs, source: "panel" };
+    qc.setQueryData<ClockEvent[]>(clockEventsQuery.queryKey, (prev) => [...(prev ?? []), optimistic]);
+    void logClockEvent({ data: action })
+      .then(() => qc.invalidateQueries({ queryKey: clockEventsQuery.queryKey }))
+      .catch(() => { /* local optimistic event stays in cache */ });
+    pendingAction.current = action;
+    rizeMutation.mutate(action);
+  };
 
   useEffect(() => {
     if (sync) return;
@@ -47,15 +98,17 @@ export function usePanel({ sync = false }: { sync?: boolean } = {}) {
   const changeStatus = (s: WorkStatus) => {
     setPicking(false);
     if (s === "break") return;
-    applyLocal({ status: s, kind: null, startedAt: s === "in" ? Date.now() : null });
-    if (sync) mutation.mutate(s);
+    const atMs = Date.now();
+    applyLocal({ status: s, kind: null, startedAt: s === "in" ? atMs : null });
+    if (sync) dispatchSync(s, atMs);
     else localStorage.removeItem(BREAK_STORAGE_KEY);
   };
   const startBreak = (kind: BreakKind) => {
-    const info = { kind, startedAt: Date.now() };
+    const atMs = Date.now();
+    const info = { kind, startedAt: atMs };
     setPicking(false);
     applyLocal({ status: "break", ...info });
-    if (sync) mutation.mutate(`break:${kind}`);
+    if (sync) dispatchSync(`break:${kind}`, atMs);
     else localStorage.setItem(BREAK_STORAGE_KEY, JSON.stringify(info));
   };
 
@@ -82,7 +135,7 @@ export function usePanel({ sync = false }: { sync?: boolean } = {}) {
     nowMs: now?.getTime() ?? 0, setLights, preset,
     setPreset: (p: string) => { setPreset(p); setLights(p !== "night" ? true : lights); },
     tasks, toggleTask: (id: string) => setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, done: !t.done } : t))),
-    time, date, timer,
+    time, date, timer, rizeUnsynced,
   };
 }
 export type Panel = ReturnType<typeof usePanel>;

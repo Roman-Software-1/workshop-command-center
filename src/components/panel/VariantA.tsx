@@ -4,11 +4,12 @@ import { useServerFn } from "@tanstack/react-start";
 import { BarChart2, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { daylightFor, minutesInZone, type DayLight } from "@/lib/sun";
-import { heatColor, LOCATION, STATUS_LABEL, fmtMin, fmtHMS, liveWorkedSeconds } from "@/lib/panel-data";
+import { heatColor, LOCATION, STATUS_LABEL, fmtMin, fmtHMS } from "@/lib/panel-data";
 import { CHART_MODE_KEY, CHART_RANGE_KEY, dailyGoalFromWeekly, formatGoalHours, monthlyGoalFromWeekly, type ChartMode, type ChartRange } from "@/lib/goals";
 import { setPanelGoals } from "@/lib/goals.functions";
 import { panelGoalsQuery } from "@/lib/goals.queries";
 import { publicRizeMetrics, workshopDate, type RizeDay, type RizeMetrics, type RizeResult } from "@/lib/rize-summary";
+import { localWorkTotals, mergeRizeWithLocal, type ClockEvent } from "@/lib/clock-log";
 import type { Panel } from "./usePanel";
 import { IndicatorLight } from "./IndicatorLights";
 import { SpotifyWidget } from "./SpotifyWidget";
@@ -21,7 +22,7 @@ import { LedPill } from "./LedPill";
 import { LedModal } from "./LedModal";
 
 // A: Instrument panel — thin rules, mono numerals, gauge feel.
-export function VariantA({ p, rize, rizeUpdatedAt, weeklyGoal }: { p: Panel; rize: RizeResult; rizeUpdatedAt?: number; weeklyGoal: number }) {
+export function VariantA({ p, rize, weeklyGoal, events = [] }: { p: Panel; rize: RizeResult; rizeUpdatedAt?: number; weeklyGoal: number; events?: ClockEvent[] }) {
   const [ledOpen, setLedOpen] = useState(false);
   const [chartMode, setChartMode] = useState<ChartMode>("line");
   const [range, setRange] = useState<ChartRange>(7);
@@ -56,16 +57,19 @@ export function VariantA({ p, rize, rizeUpdatedAt, weeklyGoal }: { p: Panel; riz
     });
   };
   // No sample numbers on the connected display, including during outages.
-  const empty = publicRizeMetrics([], workshopDate(new Date()));
-  const metrics = rize.metrics;
+  const nowMs = p.nowMs || Date.now();
+  const today = workshopDate(new Date(nowMs));
+  const empty = publicRizeMetrics([], today);
+  const local = localWorkTotals(events, nowMs);
+  const merged = mergeRizeWithLocal(rize.metrics, local, today);
+  const metrics = merged.metrics;
   const days = (metrics?.fortnight ?? empty.fortnight.map((d) => ({ ...d, h: null }))).slice(-range);
   const month = metrics?.month ?? { ...empty.month, hours: empty.month.hours.map(() => null) };
   const dailyGoal = dailyGoalFromWeekly(weeklyGoal);
   const monthGoal = monthlyGoalFromWeekly(weeklyGoal, month.year, month.month);
   const monthShort = month.label.slice(0, 3);
   const minutes = (value: number | undefined) => value === undefined ? "—" : fmtMin(value);
-  const updatedAtMs = rizeUpdatedAt ?? (rize.updatedAt ? Date.parse(rize.updatedAt) : p.nowMs);
-  const worked = metrics ? fmtHMS(liveWorkedSeconds(metrics.today.hoursWorkedMin, p.status, updatedAtMs, p.nowMs)) : null;
+  const worked = metrics ? fmtHMS(Math.floor(merged.todayWorkSec)) : null;
   return (
     <div className="flex h-full">
     <div className="flex h-full min-w-0 flex-1 flex-col">
@@ -77,7 +81,7 @@ export function VariantA({ p, rize, rizeUpdatedAt, weeklyGoal }: { p: Panel; riz
               <div className="flex flex-1 flex-col items-center text-center">
                 <Label>
                   <span title={rize.updatedAt ? `Updated ${rize.updatedAt}` : undefined}>
-                    Hours worked{rize.error ? " · Offline" : ""}
+                    Hours worked{p.rizeUnsynced ? " · Rize not synced" : rize.error ? " · Offline" : ""}
                   </span>
                 </Label>
                 <div className="flex items-baseline whitespace-nowrap font-mono leading-none tabular-nums">

@@ -1,5 +1,6 @@
 import { clockStateFrom, sessionFor, type ClockAction, type ClockState } from "./rize-session";
 import { syncClickUpTimer } from "./clickup-timer.server";
+import { recordRizeMirrorIfChanged } from "./clock-log.server";
 
 const GATEWAY_URL = "https://connector-gateway.lovable.dev/udc_rize/api/v1/graphql";
 const SESSION = "type title startTime endTime";
@@ -22,7 +23,9 @@ async function gql(query: string, variables?: Record<string, unknown>): Promise<
 
 export async function readClockState(): Promise<ClockState> {
   const d = await gql(`{ currentSession { ${SESSION} } }`);
-  return clockStateFrom(d["currentSession"] ?? null);
+  const state = clockStateFrom(d["currentSession"] ?? null);
+  await recordRizeMirrorIfChanged(state).catch(() => null);
+  return state;
 }
 
 export async function applyClockAction(action: ClockAction): Promise<ClockState> {

@@ -29,6 +29,13 @@
       "when": 1796140421841,
       "tag": "0003_create_panel_goals",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796305970218,
+      "tag": "0004_create_clock_events",
+      "breakpoints": true
     }
   ]
 }

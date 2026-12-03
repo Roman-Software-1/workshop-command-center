@@ -19,7 +19,7 @@ export async function fetchRizeTotals(now = new Date()): Promise<RizeResult> {
   pending = { date: range.today, promise };
   try {
     const result = await promise;
-    if (result.metrics) cached = { date: range.today, expires: Date.now() + 60_000, result };
+    if (result.metrics) cached = { date: range.today, expires: Date.now() + 300_000, result };
     return result;
   } finally {
     if (pending?.promise === promise) pending = undefined;

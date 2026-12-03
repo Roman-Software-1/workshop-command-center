@@ -9,6 +9,30 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      clock_events: {
+        Row: {
+          at: string
+          break_kind: string | null
+          id: string
+          kind: string
+          source: string
+        }
+        Insert: {
+          at?: string
+          break_kind?: string | null
+          id?: string
+          kind: string
+          source?: string
+        }
+        Update: {
+          at?: string
+          break_kind?: string | null
+          id?: string
+          kind?: string
+          source?: string
+        }
+        Relationships: []
+      }
       led_desired: {
         Row: {
           device_id: string

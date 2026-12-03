@@ -4,8 +4,8 @@ import { getClockState, getRizeTotals } from "./rize.functions";
 export const rizeTotalsQuery = queryOptions({
   queryKey: ["rize", "public-totals"],
   queryFn: () => getRizeTotals(),
-  staleTime: 60_000,
-  refetchInterval: 60_000,
+  staleTime: 300_000,
+  refetchInterval: 300_000,
   // Kiosk/embedded previews can be marked hidden even while the screen is in use.
   refetchIntervalInBackground: true,
   refetchOnWindowFocus: "always",

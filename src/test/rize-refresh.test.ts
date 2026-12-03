@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe("Rize kiosk refresh", () => {
-  it("checks every 60 seconds even when the page is marked hidden", async () => {
+  it("checks every 5 minutes even when the page is marked hidden", async () => {
     vi.useFakeTimers();
     focusManager.setFocused(false);
     vi.mocked(getRizeTotals).mockResolvedValue({ metrics: null, updatedAt: null, error: "Rize unavailable" });
@@ -23,11 +23,11 @@ describe("Rize kiosk refresh", () => {
     try {
       await vi.advanceTimersByTimeAsync(0);
       expect(getRizeTotals).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(59_999);
+      await vi.advanceTimersByTimeAsync(299_999);
       expect(getRizeTotals).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
       expect(getRizeTotals).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(300_000);
       expect(getRizeTotals).toHaveBeenCalledTimes(3);
     } finally {
       unsubscribe();
