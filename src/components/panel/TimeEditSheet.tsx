@@ -14,7 +14,7 @@ function floorMinute(ms: number): number {
   return Math.floor(ms / MINUTE_MS) * MINUTE_MS;
 }
 
-function useRepeat(action: () => void) {
+export function useRepeat(action: () => void) {
   const actionRef = useRef(action);
   actionRef.current = action;
   const delayRef = useRef<ReturnType<typeof setTimeout> | null>(null);

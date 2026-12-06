@@ -19,14 +19,36 @@ export function SpotifyModal({ np, progress, onClose, onChanged }: Props) {
   const upNext = useQuery({ queryKey: ["spotify", "upnext"], queryFn: () => upNextFn(), refetchInterval: 5000, retry: false });
   const [msg, setMsg] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refetchTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const touchY = useRef<number | null>(null);
 
   const bump = () => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(onClose, MUSIC_MODAL_IDLE_MS); };
-  useEffect(() => { bump(); const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => { if (timer.current) clearTimeout(timer.current); window.removeEventListener("keydown", k); }; }, []);
+  useEffect(() => {
+    bump();
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+      refetchTimers.current.forEach(clearTimeout);
+      window.removeEventListener("keydown", k);
+    };
+  }, []);
 
   const act = useMutation({
     mutationFn: (a: PlayerAction) => ctrl({ data: a }),
-    onSuccess: () => { setMsg(null); setTimeout(() => { onChanged(); void d.refetch(); }, 400); },
+    onSuccess: (_res, a) => {
+      setMsg(null);
+      refetchTimers.current.forEach(clearTimeout);
+      const trackSwitch = a.action === "next" || a.action === "previous" || a.action === "playlist";
+      const delays = trackSwitch ? [600, 1300, 2200] : [400];
+      refetchTimers.current = delays.map((ms) =>
+        setTimeout(() => {
+          onChanged();
+          void d.refetch();
+          if (trackSwitch) void upNext.refetch();
+        }, ms),
+      );
+    },
     onError: (e) => setMsg(e instanceof Error ? e.message : "Spotify didn't respond"),
   });
   const go = (a: PlayerAction) => { bump(); act.mutate(a); };
@@ -48,7 +70,7 @@ export function SpotifyModal({ np, progress, onClose, onChanged }: Props) {
         <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose} className="absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-full bg-secondary text-secondary-foreground"><X className="h-5 w-5" /></Button>
 
         <div className="flex w-[230px] shrink-0 flex-col gap-3">
-          {live?.art ? <img src={live.art} alt="" className="h-[230px] w-[230px] rounded-2xl object-cover shadow-lg" />
+          {live?.art ? <img key={live.art} src={live.art} alt="" className="h-[230px] w-[230px] rounded-2xl object-cover shadow-lg" />
             : <div className="grid h-[230px] w-[230px] place-items-center rounded-2xl bg-muted"><Music className="h-16 w-16 text-muted-foreground" /></div>}
           <div className="text-xs uppercase tracking-wide text-muted-foreground">Up next</div>
           <ul className="min-h-0 flex-1 space-y-1 overflow-hidden text-sm">

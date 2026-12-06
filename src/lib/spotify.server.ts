@@ -56,9 +56,11 @@ async function accessToken(): Promise<string | null> {
 }
 
 let cache: { at: number; value: NowPlaying } | null = null;
+let bypassCacheUntil = 0;
 
 export async function fetchNowPlaying(): Promise<NowPlaying> {
-  if (cache && Date.now() - cache.at < 3000) return cache.value;
+  const now = Date.now();
+  if (now >= bypassCacheUntil && cache && now - cache.at < 3000) return cache.value;
   let value: NowPlaying;
   try {
     const token = await accessToken();
@@ -92,19 +94,28 @@ async function call(path: string, init: RequestInit = {}) {
 
 export async function control(a: PlayerAction) {
   cache = null;
-  switch (a.action) {
-    case "play": case "pause": return call(`/me/player/${a.action}`, { method: "PUT" });
-    case "next": case "previous": return call(`/me/player/${a.action}`, { method: "POST" });
-    case "shuffle": return call(`/me/player/shuffle?state=${a.on}`, { method: "PUT" });
-    case "repeat": return call(`/me/player/repeat?state=${a.mode}`, { method: "PUT" });
-    case "seek": return call(`/me/player/seek?position_ms=${Math.round(a.ms)}`, { method: "PUT" });
-    case "volume": return call(`/me/player/volume?volume_percent=${Math.round(a.percent)}`, { method: "PUT" });
-    case "device": return call(`/me/player`, { method: "PUT", body: JSON.stringify({ device_ids: [a.id], play: true }) });
-    case "playlist": return call(`/me/player/play`, { method: "PUT", body: JSON.stringify({ context_uri: a.uri }) });
-    case "like": case "unlike": {
-      const id = await currentTrackId();
-      if (!id) throw new Error("Nothing playing to like");
-      return call(`/me/tracks?ids=${id}`, { method: a.action === "like" ? "PUT" : "DELETE" });
+  queueCache = null;
+  try {
+    switch (a.action) {
+      case "play": case "pause": return await call(`/me/player/${a.action}`, { method: "PUT" });
+      case "next": case "previous": return await call(`/me/player/${a.action}`, { method: "POST" });
+      case "shuffle": return await call(`/me/player/shuffle?state=${a.on}`, { method: "PUT" });
+      case "repeat": return await call(`/me/player/repeat?state=${a.mode}`, { method: "PUT" });
+      case "seek": return await call(`/me/player/seek?position_ms=${Math.round(a.ms)}`, { method: "PUT" });
+      case "volume": return await call(`/me/player/volume?volume_percent=${Math.round(a.percent)}`, { method: "PUT" });
+      case "device": return await call(`/me/player`, { method: "PUT", body: JSON.stringify({ device_ids: [a.id], play: true }) });
+      case "playlist": return await call(`/me/player/play`, { method: "PUT", body: JSON.stringify({ context_uri: a.uri }) });
+      case "like": case "unlike": {
+        const id = await currentTrackId();
+        if (!id) throw new Error("Nothing playing to like");
+        return await call(`/me/tracks?ids=${id}`, { method: a.action === "like" ? "PUT" : "DELETE" });
+      }
+    }
+  } finally {
+    cache = null;
+    queueCache = null;
+    if (a.action === "next" || a.action === "previous" || a.action === "playlist") {
+      bypassCacheUntil = Date.now() + 2500;
     }
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Pause, Play, SkipBack, SkipForward, Music } from "lucide-react";
@@ -18,13 +18,23 @@ export function SpotifyWidget() {
   const [tick, setTick] = useState(Date.now());
   const [msg, setMsg] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const np = now.data;
   const playing = np?.status === "playing";
   useEffect(() => { if (!playing) return; const t = setInterval(() => setTick(Date.now()), 1000); return () => clearInterval(t); }, [playing]);
+  useEffect(() => () => { timers.current.forEach(clearTimeout); }, []);
+
+  const scheduleRefetch = (delays: number[]) => {
+    timers.current.forEach(clearTimeout);
+    timers.current = delays.map((ms) => setTimeout(() => void now.refetch(), ms));
+  };
 
   const act = useMutation({
     mutationFn: (action: "play" | "pause" | "next" | "previous") => ctrl({ data: { action } }),
-    onSuccess: () => { setMsg(null); setTimeout(() => void now.refetch(), 400); },
+    onSuccess: (_res, action) => {
+      setMsg(null);
+      scheduleRefetch(action === "next" || action === "previous" ? [600, 1300, 2200] : [400]);
+    },
     onError: (e) => setMsg(e instanceof Error ? e.message : "Spotify didn't respond"),
   });
   const connect = useMutation({
@@ -56,7 +66,7 @@ export function SpotifyWidget() {
     <>
     <section aria-label="Now playing on Spotify" role="button" tabIndex={0} onClick={() => setOpen(true)}
       onKeyDown={(e) => e.key === "Enter" && setOpen(true)} className={`${shell} cursor-pointer`}>
-      {np.art ? <img src={np.art} alt="" className="h-14 w-14 rounded-md object-cover" /> : <Music className="h-10 w-10" />}
+      {np.art ? <img key={np.art} src={np.art} alt="" className="h-14 w-14 rounded-md object-cover" /> : <Music className="h-10 w-10" />}
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-semibold">{np.title}</div>
         <div className="truncate text-xs text-muted-foreground">{msg ?? np.artists}</div>
