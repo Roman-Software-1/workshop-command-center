@@ -23,7 +23,7 @@ import { useLed } from "@/lib/led";
 import { LedPill } from "./LedPill";
 import { LedModal } from "./LedModal";
 
-const SETTINGS_HOLD_MS = 3000;
+const SETTINGS_HOLD_MS = 1500;
 const SINGLE_HOLD_MS = 800;
 
 // A: Instrument panel — thin rules, mono numerals, gauge feel.
