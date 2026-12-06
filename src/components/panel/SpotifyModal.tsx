@@ -18,8 +18,11 @@ export function SpotifyModal({ np, progress, onClose, onChanged }: Props) {
   const upNextFn = useServerFn(getUpNext);
   const upNext = useQuery({ queryKey: ["spotify", "upnext"], queryFn: () => upNextFn(), refetchInterval: 5000, retry: false });
   const [msg, setMsg] = useState<string | null>(null);
+  const [localVol, setLocalVol] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refetchTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const volTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const volHoldUntil = useRef(0);
   const touchY = useRef<number | null>(null);
 
   const bump = () => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(onClose, MUSIC_MODAL_IDLE_MS); };
@@ -29,6 +32,7 @@ export function SpotifyModal({ np, progress, onClose, onChanged }: Props) {
     window.addEventListener("keydown", k);
     return () => {
       if (timer.current) clearTimeout(timer.current);
+      if (volTimer.current) clearTimeout(volTimer.current);
       refetchTimers.current.forEach(clearTimeout);
       window.removeEventListener("keydown", k);
     };
@@ -53,10 +57,34 @@ export function SpotifyModal({ np, progress, onClose, onChanged }: Props) {
   });
   const go = (a: PlayerAction) => { bump(); act.mutate(a); };
 
+  const volAct = useMutation({
+    mutationFn: (percent: number) => ctrl({ data: { action: "volume", percent } }),
+    onSuccess: () => {
+      setMsg(null);
+      setTimeout(() => void d.refetch(), 1500);
+    },
+    onError: (e) => {
+      volHoldUntil.current = 0;
+      setLocalVol(null);
+      setMsg(e instanceof Error ? e.message : "Spotify didn't respond");
+    },
+  });
+  const setVolume = (target: number) => {
+    bump();
+    const next = clampVolume(target);
+    setLocalVol(next);
+    volHoldUntil.current = Date.now() + 3000;
+    if (volTimer.current) clearTimeout(volTimer.current);
+    volTimer.current = setTimeout(() => volAct.mutate(next), 150);
+  };
+
   const live = np && (np.status === "playing" || np.status === "paused") ? np : null;
   const playing = live?.status === "playing";
   const info = d.data;
-  const vol = info?.volume ?? null;
+  useEffect(() => {
+    if (info?.volume != null && Date.now() >= volHoldUntil.current) setLocalVol(null);
+  }, [info?.volume]);
+  const vol = localVol ?? info?.volume ?? null;
   const dis = act.isPending;
   const round = "grid place-items-center rounded-full bg-secondary text-secondary-foreground disabled:opacity-40";
   const chip = "rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-40";
@@ -107,9 +135,9 @@ export function SpotifyModal({ np, progress, onClose, onChanged }: Props) {
           </div>
 
           <div className="flex items-center gap-3">
-            <Button variant="ghost" size="icon" aria-label="Volume down" disabled={dis || vol === null} onClick={() => go({ action: "volume", percent: clampVolume((vol ?? 0) - 10) })} className={`${round} h-10 w-10`}><Volume1 className="h-5 w-5" /></Button>
-            <div className="h-2 flex-1 rounded bg-muted"><div className="h-2 rounded bg-primary" style={{ width: `${vol ?? 0}%` }} /></div>
-            <Button variant="ghost" size="icon" aria-label="Volume up" disabled={dis || vol === null} onClick={() => go({ action: "volume", percent: clampVolume((vol ?? 0) + 10) })} className={`${round} h-10 w-10`}><Volume2 className="h-5 w-5" /></Button>
+            <Button variant="ghost" size="icon" aria-label="Volume down" disabled={vol === null} onClick={() => setVolume((vol ?? 0) - 10)} className={`${round} h-10 w-10`}><Volume1 className="h-5 w-5" /></Button>
+            <input type="range" aria-label="Volume" min={0} max={100} value={vol ?? 0} disabled={vol === null} onChange={(e) => setVolume(Number(e.target.value))} className="h-2 flex-1 accent-primary" />
+            <Button variant="ghost" size="icon" aria-label="Volume up" disabled={vol === null} onClick={() => setVolume((vol ?? 0) + 10)} className={`${round} h-10 w-10`}><Volume2 className="h-5 w-5" /></Button>
             <span className="w-10 text-right text-sm tabular-nums text-muted-foreground">{vol === null ? "—" : `${vol}%`}</span>
           </div>
 
