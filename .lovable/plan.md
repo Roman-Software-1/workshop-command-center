@@ -7,8 +7,9 @@ New behaviour:
 - Each entry becomes a large, readable row (type with color dot, date, time). Tapping anywhere on it opens a big centered editor over the frosted list.
 - The editor shows:
   - Type as large chips: Clock in · Break (Bathroom / Coffee / General) · Clock out.
-  - Date with big ◀ ▶ buttons (one day per tap) and "Today" / "Yesterday" shortcuts.
-  - Hour and minute as big numbers with ▲ ▼ buttons (hold to repeat, like the existing quick editor), plus an AM/PM toggle.
+  - Date, hour, minute and AM/PM as iPhone-style reels: drag a finger up or down to spin each one, with a gentle flick and snap to the nearest value. The selected value sits in a highlighted center band, with neighbours faded above and below.
+  - Each reel also has big ▲ ▼ arrows (hold to repeat) for single-step changes.
+  - "Today" / "Yesterday" shortcuts for the date reel.
   - Buttons: Save, Cancel, and Delete (Delete asks to confirm with a second tap).
 - "Add entry" opens the same editor prefilled with now.
 - All buttons at least 56px tall; no keyboard or native pickers needed.
@@ -17,11 +18,12 @@ New behaviour:
 +------------------------------------------------+
 |  [Clock in] [Break ▾] [Clock out]               |
 |                                                 |
-|   ◀   Sat, Dec 5   ▶      [Today] [Yesterday]   |
-|                                                 |
-|      ▲        ▲                                 |
-|      08   :   47     [AM|PM]                    |
-|      ▼        ▼                                 |
+|      ▲            ▲      ▲      ▲              |
+|   Fri, Dec 4      07     46                    |
+| [ Sat, Dec 5 ]  [ 08 ] : [47]  [AM]            |
+|   Sun, Dec 6      09     48     PM             |
+|      ▼            ▼      ▼      ▼              |
+|                  [Today] [Yesterday]           |
 |                                                 |
 |  [Delete]              [Cancel]   [ Save ]      |
 +------------------------------------------------+
@@ -33,5 +35,6 @@ Fix: after skip/previous, re-check the song a few times over ~2s until the song 
 
 ## Technical details
 - New `src/components/panel/TimeEntryEditor.tsx`; `SettingsModal.tsx` EntryRow becomes a button opening it; reuse `useRepeat` from TimeEditSheet (export it) and the existing add/update/delete server functions. Local-time math in America/Detroit via existing toLocalInput helpers.
+- Reel: new `WheelPicker` built on pointer events (drag offset → value, momentum on release, snap via CSS transform), arrows call the same step function; touch-action: none on the reel so the list doesn't scroll. Date reel spans the clock log's history window up to today.
 - `spotify.server.ts`: clear `cache` after `control()` completes (not only before); `SpotifyWidget`/`SpotifyModal`: after next/previous, refetch at ~0.6s, 1.2s, 2s or until title changes; key the `<img>` by art URL.
 - Verify in the browser at 1024x600: edit an entry's date and time by taps only and confirm dashboard totals update; skip a song and confirm cover changes.
